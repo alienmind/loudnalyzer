@@ -6,6 +6,8 @@
   pasting in AI settings, and that the space bar still starts Live.
 - Ask AI engineer with a real key. Only tested against a fake local service so far.
 - Run the AU and VST3 on a Mac. CI only compiles them and runs the tests.
+- Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
+  TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
 
 ## Better numbers

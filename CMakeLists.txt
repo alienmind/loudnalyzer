@@ -13,11 +13,23 @@ project(Loudnalyzer VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# JUCE 8 needs Windows 10. JUCE 7 still runs on Windows 7, and the plugin code compiles with both.
+option(LOUDNALYZER_WINDOWS7 "Build with JUCE 7 for Windows 7 and later, VST3 only" OFF)
+if(LOUDNALYZER_WINDOWS7)
+    set(LOUDNALYZER_JUCE_TAG 7.0.12)
+    # From 14.50 on, the Microsoft compiler no longer supports Windows 7 as a target.
+    if(MSVC AND MSVC_VERSION GREATER_EQUAL 1950)
+        message(WARNING "This compiler no longer supports Windows 7. Fine for a test build. For a real one use Visual Studio 2022 (v143).")
+    endif()
+else()
+    set(LOUDNALYZER_JUCE_TAG 8.0.4)
+endif()
+
 include(FetchContent)
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+    GIT_TAG ${LOUDNALYZER_JUCE_TAG}
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
@@ -31,7 +43,7 @@ option(LOUDNALYZER_BUILD_TESTS "Build the LoudnalyzerTests console app" ON)
 # tested in Pro Tools, and not PACE-signed, so it loads only in Pro Tools Developer.
 if(APPLE)
     set(LOUDNALYZER_FORMATS VST3 AU AAX)
-elseif(WIN32)
+elseif(WIN32 AND NOT LOUDNALYZER_WINDOWS7)
     set(LOUDNALYZER_FORMATS VST3 AAX)
 else()
     set(LOUDNALYZER_FORMATS VST3)

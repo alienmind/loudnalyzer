@@ -37,7 +37,12 @@ namespace ui
     juce::Font font(float size, Weight weight)
     {
         const juce::SharedResourcePointer<Assets> assets;
-        return juce::Font(juce::FontOptions(assets->faces[(size_t) weight]).withPointHeight(size));
+        const auto& face = assets->faces[(size_t) weight];
+       #if JUCE_MAJOR_VERSION >= 8
+        return juce::Font(juce::FontOptions(face).withPointHeight(size));
+       #else
+        return juce::Font(face).withPointHeight(size);
+       #endif
     }
 
     void drawLogo(juce::Graphics& g, juce::Rectangle<float> area, bool withName, float opacity)
@@ -104,7 +109,11 @@ namespace ui
             g.fillRoundedRectangle(r, corner - 2.0f);
         }
         const auto textFont = font(13.5f, Weight::semiBold);
+       #if JUCE_MAJOR_VERSION >= 8
         const auto width = juce::GlyphArrangement::getStringWidth(textFont, getName());
+       #else
+        const auto width = textFont.getStringWidthFloat(getName());
+       #endif
         r = r.withSizeKeepingCentre(juce::jmin(r.getWidth() - 12.0f, width + 28.0f), r.getHeight());
         const auto circle = r.removeFromLeft(20.0f).withSizeKeepingCentre(20.0f, 20.0f);
         g.setColour(on ? background : dim.withAlpha(0.25f));

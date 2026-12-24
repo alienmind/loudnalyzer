@@ -1,4 +1,4 @@
-# Builds and tests Windows (VST3 in 64 and 32 bit, experimental AAX) and macOS (VST3, AU, experimental AAX), with an
+# Builds and tests Windows (VST3 in 64 and 32 bit, the same for Windows 7, experimental AAX) and macOS (VST3, AU, experimental AAX), with an
 # installer for each. A push to main, a pull request or a run by hand uploads workflow artifacts.
 # A pushed tag v* also attaches everything to a GitHub release. A failed test stops the release.
 name: Release
@@ -81,6 +81,50 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The same code with JUCE 7. Visual Studio 2022, because the 2026 compiler no longer supports Windows 7.
+  windows7:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+          - { platform: x64, bits: 64bit }
+          - { platform: Win32, bits: 32bit }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -G "Visual Studio 17 2022" -T v143 -A ${{ matrix.platform }} -DLOUDNALYZER_WINDOWS7=ON "-DLOUDNALYZER_LTO=$env:LTO"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target LoudnalyzerTests
+
+      - name: Test
+        run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
+
+      # The runner is not Windows 7, so this looks for what Windows 7 would refuse to load.
+      - name: Check the imports
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          $dll = (Get-ChildItem build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3/Contents -Recurse -Filter Loudnalyzer.vst3 -File).FullName
+          $imports = & $dumpbin /nologo /imports $dll
+          if ($LASTEXITCODE -ne 0 -or -not ($imports -match 'KERNEL32.dll')) { throw "Could not read the imports of $dll" }
+          $newer = 'PreciseAsFileTime|WaitOnAddress|WakeByAddress|CreateFile2|GetCurrentThreadStackLimits|SetThreadDescription|GetThreadDescription|ForDpi|GetDpiFor|DpiAwarenessContext|GetPointer|PathCch|PackageFamilyName|PackageFullName|api-ms-win|ext-ms-|vcruntime|msvcp|shcore\.dll|dcomp\.dll|combase\.dll|bcryptprimitives\.dll'
+          $bad = $imports -match $newer
+          if ($bad) { $bad; throw "Windows 7 does not have these" }
+          $imports -match '\.dll$'
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}-vst3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loudnalyzer-windows7-${{ matrix.bits }}
+          path: dist/*
+          if-no-files-found: error
+
   macos:
     runs-on: macos-latest
     steps:
@@ -138,7 +182,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, windows-32bit, macos]
+    needs: [windows, windows-32bit, windows7, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -153,7 +197,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<EOF
-          Loudnalyzer $VERSION for Windows 10 or later (64 and 32 bit) and macOS (universal: Apple Silicon and Intel).
+          Loudnalyzer $VERSION for Windows 10 or later, Windows 7 and 8 (separate files), and macOS (universal: Apple Silicon and Intel).
 
           This is an early version. Keep a copy of your project, and listen to every export before you publish it.
 
@@ -161,6 +205,7 @@ jobs:
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
           - **VST3**: or unzip and copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
           - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
+          - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit-vst3.zip\` or \`-32bit-\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet. Install only one version on a computer.
 
           **macOS**
           - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`. Not signed or notarized: open it once, then allow it in System Settings > Privacy & Security.

@@ -133,7 +133,7 @@ The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
 ## Building
 
 You need CMake and Git, and Visual Studio 2026 with "Desktop development with C++" (CMake 4.2 or
-later) on Windows, or Xcode (CMake 3.22 or later) on macOS. The first configure clones JUCE 8.0.4.
+later) on Windows, or Xcode (CMake 3.22 or later) on macOS. The first configure clones JUCE.
 
 Windows:
 
@@ -148,6 +148,18 @@ For a 32 bit DAW, the VST3 only. It needs Windows 10 or later too, like JUCE 8:
 cmake -B build-x86 -G "Visual Studio 18 2026" -A Win32
 cmake --build build-x86 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
 ```
+
+For Windows 7 and 8 the same code is built with JUCE 7.0.12, the VST3 only. This needs Visual Studio
+2022: the 2026 compiler no longer supports Windows 7. Use `-A Win32` for a 32 bit DAW.
+
+```
+cmake -B build-win7 -G "Visual Studio 17 2022" -A x64 -DLOUDNALYZER_WINDOWS7=ON
+cmake --build build-win7 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
+```
+
+Both versions are the same plugin for a DAW, so a project opens with either. Install only one of them
+on a computer. The Windows 7 version shows the JUCE logo for a few seconds when its window opens, and it
+has not been tried on a real Windows 7 yet.
 
 macOS, universal (Apple Silicon and Intel) for 10.13 and later:
 
