@@ -357,8 +357,10 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     applyButton.onClick = [this] { setMode(1); };
     clearButton.onClick = [this] { processor.clearAlbum(); };
     copyButton.onClick = [this] { juce::SystemClipboard::copyTextToClipboard(processor.getReport()); };
-    for (auto* b : { &measureButton, &applyButton, &clearButton, &copyButton })
+    for (auto* b : { &measureButton, &applyButton, &clearButton, &copyButton, &helpButton })
         addAndMakeVisible(b);
+    helpButton.setTooltip("Step by step, from the album on the timeline to exported files.");
+    helpButton.onClick = [this] { help.open(); };
 
     profileBox.setTextWhenNothingSelected("Profile: Custom");
     for (const auto isService : { true, false })
@@ -455,6 +457,7 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     adviceText.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(adviceText);
     addChildComponent(aiSettings);
+    addChildComponent(help);
 
     setResizable(true, true);
     setResizeLimits(1080, 640, 2400, 1600);
@@ -665,6 +668,8 @@ void LoudnalyzerEditor::resized()
     measureButton.setBounds(top.removeFromLeft(110));
     top.removeFromLeft(4);
     applyButton.setBounds(top.removeFromLeft(170));
+    helpButton.setBounds(top.removeFromRight(30));
+    top.removeFromRight(4);
     clearButton.setBounds(top.removeFromRight(70));
     top.removeFromRight(4);
     copyButton.setBounds(top.removeFromRight(100));
@@ -719,6 +724,7 @@ void LoudnalyzerEditor::resized()
     right.removeFromTop(4);
     adviceText.setBounds(right);
     aiSettings.setBounds(getLocalBounds());
+    help.setBounds(getLocalBounds());
 }
 
 //==============================================================================

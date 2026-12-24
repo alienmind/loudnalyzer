@@ -62,12 +62,17 @@ target_sources(Loudnalyzer PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Panels.cpp
+    Source/HelpPanel.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 
 # The mastering engineer prompt is a text file so it can be edited without touching code.
 juce_add_binary_data(LoudnalyzerPrompt HEADER_NAME PromptData.h NAMESPACE PromptData
     SOURCES prompts/mastering_engineer.md)
+
+# Pictures for the ? button. A page without its picture shows only the text.
+file(GLOB HELP_PICTURES CONFIGURE_DEPENDS doc/help/*.png)
+juce_add_binary_data(LoudnalyzerHelp HEADER_NAME HelpData.h NAMESPACE HelpData SOURCES ${HELP_PICTURES})
 
 target_compile_definitions(Loudnalyzer PUBLIC
     JUCE_WEB_BROWSER=0
@@ -79,6 +84,7 @@ target_compile_definitions(Loudnalyzer PUBLIC
 target_link_libraries(Loudnalyzer
     PRIVATE
         LoudnalyzerPrompt
+        LoudnalyzerHelp
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

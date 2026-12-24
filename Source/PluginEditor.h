@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "Panels.h"
+#include "HelpPanel.h"
 
 /** Loudness of the whole album over time, with the tracks found and the play head. */
 class AlbumOverview : public juce::Component, public juce::SettableTooltipClient
@@ -74,6 +75,7 @@ public:
 
     /** 0 spectrum, 1 spectrogram, 2 history. */
     void showDetail(int);
+    void showHelp(int page) { help.open(page); }
 
 private:
     void timerCallback() override { refresh(); }
@@ -98,7 +100,7 @@ private:
     std::shared_ptr<const AlbumView> view;
     int selected = 0;
 
-    juce::TextButton measureButton { "1  Listen" }, applyButton { "2  Correct the sound" }, clearButton { "Clear" }, copyButton { "Copy table" };
+    juce::TextButton measureButton { "1  Listen" }, applyButton { "2  Correct the sound" }, clearButton { "Clear" }, copyButton { "Copy table" }, helpButton { "?" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -122,6 +124,7 @@ private:
     juce::TextEditor adviceText;
     juce::String shownAdvice;
     AiSettingsPanel aiSettings;
+    HelpPanel help;
     juce::Rectangle<int> meterArea, statusArea, titleArea, modeArea;
     float limiterDb = 0.0f;
     int limiterHold = 0;

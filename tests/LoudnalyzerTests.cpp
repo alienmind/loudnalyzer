@@ -2,7 +2,7 @@
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
 //        LoudnalyzerTests <section>            one of: meters album mono dsp editing advice ai
-//        LoudnalyzerTests --snapshot <out.png> [0-2] draws the editor with a made-up album
+//        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | help page] draws the editor with a made-up album
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginEditor.h"
@@ -641,7 +641,7 @@ namespace
         check(scope.takePeak(0) == 0.0f, "a peak is reported once");
     }
 
-    int snapshot(const juce::File& file, int detail)
+    int snapshot(const juce::File& file, int detail, const juce::String& extra)
     {
         const auto album = makeAlbum(48000.0);
         auto p = makePlugin(48000.0);
@@ -655,6 +655,15 @@ namespace
         Scope::Point old;
         while (p->scope.pop(old)) {}
         play(*p, album, (int) (55.0 * 48000.0), (int) (55.4 * 48000.0), false);
+        if (extra == "listen")
+        {
+            set(*p, LoudnalyzerProcessor::modeId, 0.0f);
+            play(*p, album, 0, 4800);
+        }
+        else if (extra.isNotEmpty())
+        {
+            e->showHelp(extra.getIntValue());
+        }
         e->refresh();
         const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.5f);
         file.deleteFile();
@@ -669,7 +678,7 @@ int main(int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     if (argc >= 3 && juce::String(argv[1]) == "--snapshot")
-        return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), argc > 3 ? juce::String(argv[3]).getIntValue() : 0);
+        return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), argc > 3 ? juce::String(argv[3]).getIntValue() : 0, argc > 4 ? argv[4] : "");
 
     const std::pair<const char*, std::function<void()>> sections[] = {
         { "meters", testMeters },

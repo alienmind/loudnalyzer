@@ -24,6 +24,8 @@ Status: 0.1.0, not tried in a DAW yet. The tests run the real plugin without one
    from your DAW as usual. Your clips and faders stay as they are. The Result columns show what
    really came out.
 
+The **?** button shows these steps with pictures, and links to the manuals of other DAWs.
+
 When you export, turn off Normalize in the DAW: it would change the levels again. Leave the fader of
 the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press Clear and
 listen again.

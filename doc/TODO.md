@@ -37,6 +37,25 @@ decide after a look at what each really allows:
   names as track and file names. A VST3 is not expected to see them: that needs the companion.
   Without it: type or paste the times.
 
+## Inside Live: extension and satellites
+
+A VST3 cannot call Ableton's Extensions SDK: an extension is a separate Node.js program that Live
+runs. Two parts can work together. Looked up in December 2026, partly from community notes, not tried:
+
+- **Extension** (public beta, Live 12.4.5 Suite beta or later; Live 13 beta to be confirmed). Started
+  by right-click, runs once and stops. Reads locators (`cuePoints`), arrangement clips with name,
+  start, end and file, and device parameters. Has the full Node.js, so it can hand these to the
+  plugin through a file or localhost. `renderPreFxAudio` renders before the effects only: good for
+  measuring a song offline, useless for exporting the corrected sound. The SDK itself may not be
+  redistributed. This would replace most of the Max for Live companion below.
+- **Satellites**: a small Loudnalyzer on each track that talks to the one on Main, in any DAW. Knows
+  which track plays, so no guessing from silence, and could set the gain before the effects on
+  Main. Two instances in one host can share memory; some hosts run plugins in separate processes,
+  so check that. Mind the latency and what happens when one is missing.
+
+Suggested order: the plugin cuts the export into files, then the extension gives it names and exact
+cuts, then satellites.
+
 ## Ideas
 
 - **Max for Live companion** (Live only; Max for Live comes with Suite). Do not port the DSP: a small
