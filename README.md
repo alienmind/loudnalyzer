@@ -130,6 +130,14 @@ The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
   can load it. The AU passes
   Apple's check on GitHub but has not been tried in a DAW.
 
+## If the DAW does not find it (Windows)
+
+Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/download/v0.1.0-beta3/loudnalyzer-diagnose.cmd)
+and double click it. It checks whether the plugin is in the right folder, is the right version, and
+loads on this computer, and looks at what FL Studio found. It writes `Loudnalyzer-report.txt` to the
+desktop. It changes nothing and sends nothing. The report names the other VST3 plugins and holds no
+user or computer name: read it before you send it.
+
 ## Building
 
 You need CMake and Git, and Visual Studio 2026 with "Desktop development with C++" (CMake 4.2 or
