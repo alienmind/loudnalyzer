@@ -17,11 +17,12 @@ in a DAW yet.
 
 ## How it works
 
-1. **Measure**: play the album from start to end. The audio is not changed. Tracks are told apart
+1. **Listen**: play the album from start to end. The audio is not changed. Tracks are told apart
    by the silence between them.
 2. **Read the table**: loudness, range, true peak and stereo correlation of each track, the
    proposed gain, and what to look at in the mix.
-3. **Apply**: play or export. The table then shows what really came out.
+3. **Correct the sound**: the plugin changes what passes through it. Export from your DAW as usual. The
+   table then shows what really came out.
 
 ## What it does
 
@@ -33,6 +34,7 @@ in a DAW yet.
   album, and a track gets more of it where it stands out from the others.
 - Recommendations worked out from the measurements: which peaks hold a track back, which band is too
   strong or too weak against the rest of the album, mono and balance problems.
+- Stereo field, levels, spectrum, spectrogram and loudness history, to see what the numbers mean.
 - Optional AI engineer, with your own API key. It gets the measurements only, never audio or names,
   and only when you press the button. It gives advice and changes nothing.
 

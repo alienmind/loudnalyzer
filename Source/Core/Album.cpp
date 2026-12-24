@@ -144,6 +144,15 @@ namespace norm
             t.cutBefore = i == 0 ? 0.0 : tracks.back().cutAfter;
             t.cutAfter = i + 1 < regions.size() ? cutBetween(regions[i].last, regions[i + 1].first) : 1.0e9;
             measure(t);
+            const auto measured = [this](int from, int to)
+            {
+                return (int) std::count_if(frames.begin() + juce::jlimit(0, (int) frames.size(), from),
+                                           frames.begin() + juce::jlimit(0, (int) frames.size(), to), [](const Frame& f) { return f.valid; });
+            };
+            // A jump of the play head loses a frame or two: that is not a hole.
+            const auto [first, last] = regions[i];
+            t.wholeHeard = last - first - measured(first, last) < framesPerSecond
+                        && (first == 0 || measured(first - 3, first) > 0) && measured(last, last + 3) > 0;
             tracks.push_back(std::move(t));
         }
         return tracks;
@@ -360,7 +369,7 @@ namespace norm
 
     }
 
-    AlbumPlan makePlan(std::vector<TrackStats> stats, const Settings& s, const std::vector<Trim>& trims)
+    AlbumPlan makePlan(std::vector<TrackStats> stats, const Settings& s, const std::vector<Trim>& trims, double listeningAt)
     {
         AlbumPlan album;
         auto& plan = album.plan;
@@ -504,7 +513,7 @@ namespace norm
             plan.tracks[i].to = p.stats.cutAfter;
             plan.tracks[i].gainDb = p.gainDb;
         }
-        addAdvice(album, s);
+        addAdvice(album, s, listeningAt);
         return album;
     }
 }

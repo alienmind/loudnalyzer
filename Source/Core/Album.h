@@ -21,6 +21,7 @@ namespace norm
     struct TrackStats
     {
         double start = 0.0, end = 0.0;           // seconds, first and last sound
+        bool wholeHeard = true;                  // measured without holes, and with some silence at both ends
         double cutBefore = 0.0, cutAfter = 0.0;  // quietest place of the gap on each side
         float lufs = silenceDb, range = 0.0f;    // integrated (gated), LRA
         float shortTermMax = silenceDb, momentaryMax = silenceDb;
@@ -89,8 +90,13 @@ namespace norm
 
     struct Trim { double time; float db; };
 
-    /** What the measurements say about each track, without any AI. Called by makePlan. */
-    void addAdvice(AlbumPlan&, const Settings&);
+    /** Fewer tracks than this do not make an album to compare a track with. */
+    constexpr size_t minTracksToCompare = 3;
+
+    /** What the measurements say about each track, without any AI. Called by makePlan.
+        listeningAt: place on the timeline being measured now, or -1. The track there is not judged
+        before it ends, and nothing is compared with an album that is still coming in. */
+    void addAdvice(AlbumPlan&, const Settings&, double listeningAt);
 
     /** "Low", "Low-mid", "High-mid", "High". */
     const char* bandName(int band);
@@ -98,5 +104,5 @@ namespace norm
     juce::String formatTime(double seconds);
 
     /** Pure function of its inputs: the same album and settings always give the same plan. */
-    AlbumPlan makePlan(std::vector<TrackStats>, const Settings&, const std::vector<Trim>&);
+    AlbumPlan makePlan(std::vector<TrackStats>, const Settings&, const std::vector<Trim>&, double listeningAt = -1.0);
 }

@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "Panels.h"
 
 /** Loudness of the whole album over time, with the tracks found and the play head. */
 class AlbumOverview : public juce::Component, public juce::SettableTooltipClient
@@ -24,7 +25,7 @@ private:
 class SpectrumPanel : public juce::Component
 {
 public:
-    void update(std::shared_ptr<const AlbumView>, int selected, bool multiband, const norm::Chain&);
+    void update(std::shared_ptr<const AlbumView>, int selected, bool multiband, const LoudnalyzerProcessor&);
     void paint(juce::Graphics&) override;
 
 private:
@@ -32,6 +33,8 @@ private:
     int selected = -1;
     bool multiband = true;
     std::array<float, norm::numBands> reduction {};
+    std::array<float, norm::numThirds> now {};   // dB against the short term loudness
+    bool hearsSomething = false;
 };
 
 /** Where the user brings their own AI key. */
@@ -69,6 +72,9 @@ public:
     /** Reads the processor and redraws. The timer does this 15 times a second. */
     void refresh();
 
+    /** 0 spectrum, 1 spectrogram, 2 history. */
+    void showDetail(int);
+
 private:
     void timerCallback() override { refresh(); }
 
@@ -83,6 +89,7 @@ private:
     void setMode(int);
     void setParameter(const char* id, float value);
     juce::String statusText() const;
+    juce::String modeText() const;
     void showAdvice();
     bool hasNotes(int track) const;
 
@@ -91,7 +98,7 @@ private:
     std::shared_ptr<const AlbumView> view;
     int selected = 0;
 
-    juce::TextButton measureButton { "1  Measure" }, applyButton { "2  Apply" }, clearButton { "Clear" }, copyButton { "Copy table" };
+    juce::TextButton measureButton { "1  Listen" }, applyButton { "2  Correct the sound" }, clearButton { "Clear" }, copyButton { "Copy table" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -106,12 +113,16 @@ private:
 
     AlbumOverview overview;
     SpectrumPanel spectrum;
+    SpectrogramPanel spectrogram;
+    HistoryPanel history;
+    StereoPanel stereo;
+    std::array<juce::TextButton, 3> detailButtons;
     juce::TableListBox table;
     juce::TextButton askButton { "Ask AI engineer" }, aiSettingsButton { "AI settings" };
     juce::TextEditor adviceText;
     juce::String shownAdvice;
     AiSettingsPanel aiSettings;
-    juce::Rectangle<int> meterArea, statusArea, titleArea;
+    juce::Rectangle<int> meterArea, statusArea, titleArea, modeArea;
     float limiterDb = 0.0f;
     int limiterHold = 0;
 

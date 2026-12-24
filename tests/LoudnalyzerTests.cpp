@@ -2,7 +2,7 @@
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
 //        LoudnalyzerTests <section>            one of: meters album mono dsp editing advice ai
-//        LoudnalyzerTests --snapshot <out.png> draws the editor with a made-up album
+//        LoudnalyzerTests --snapshot <out.png> [0-2] draws the editor with a made-up album
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginEditor.h"
@@ -64,7 +64,7 @@ namespace
     using Audio = juce::AudioBuffer<float>;
 
     /** Plays a part of the timeline through the plugin, in blocks of changing size. */
-    Audio play(LoudnalyzerProcessor& p, const Audio& in, int from = 0, int to = -1)
+    Audio play(LoudnalyzerProcessor& p, const Audio& in, int from = 0, int to = -1, bool stopAfter = true)
     {
         if (to < 0)
             to = in.getNumSamples();
@@ -87,6 +87,13 @@ namespace
             for (int ch = 0; ch < in.getNumChannels(); ++ch)
                 out.copyFrom(ch, at - from, part, ch, 0, n);
             at += n;
+        }
+        if (stopAfter)
+        {
+            host.playing = false;
+            Audio rest(block.getArrayOfWritePointers(), in.getNumChannels(), 64);
+            rest.clear();
+            p.processBlock(rest, midi);
         }
         p.setPlayHead(nullptr);
         p.update(true);
@@ -450,11 +457,31 @@ namespace
                 std::cout << "    " << i + 1 << ": " << a.action << ". " << a.why << std::endl;
 
         const auto peaks = tracks[0].advice.front();
-        check(peaks.action.startsWith("Turn down 2 peaks") && peaks.action.contains("0:07") && peaks.action.contains("0:14"),
+        check(peaks.action.startsWith("Turn down 2 peaks") && peaks.action.contains("0:07") && peaks.action.contains("0:14")
+                  && peaks.action.contains("into the track") && peaks.why.contains("timeline: 0:"),
               "track 1: names both peaks, counted from its start");
         const auto& bass = tracks[2].advice;
         check(std::any_of(bass.begin(), bass.end(), [](const Advice& a) { return a.action.startsWith("Cut") && a.why.startsWith("Low band") && a.why.contains("above track"); }),
               "track 3: too much low end, compared with another track");
+
+        const auto mentions = [](const Proposal& t, const char* words)
+        {
+            return std::any_of(t.advice.begin(), t.advice.end(), [&](const Advice& a) { return (a.action + a.why).contains(words); });
+        };
+        auto q = makePlugin(rate);
+        play(*q, album, 0, (int) (60.0 * rate), false);
+        const auto during = q->getView();
+        check(during->listening && during->album.tracks.size() == 3, "playing: the album is still coming in");
+        if (during->album.tracks.size() == 3)
+        {
+            const auto& t = during->album.tracks;
+            check(mentions(t[0], "Turn down 2 peaks"), "a finished track gets its own advice at once");
+            check(mentions(t[2], "Listening") && t[2].advice.size() == 1, "the track that plays gets none yet");
+            check(! mentions(t[0], "for this album") && ! mentions(t[1], "for this album"), "nothing is compared with half an album");
+        }
+        play(*q, album, 0, (int) (60.0 * rate));
+        check(! q->getView()->listening && mentions(q->getView()->album.tracks.back(), "from start to end"), "stopped inside a track: says so");
+        check(! mentions(tracks[0], "from start to end") && ! mentions(tracks[2], "from start to end"), "played whole: does not");
 
         const auto facts = juce::JSON::parse(ai::makeFacts(view->album, Settings()));
         check(facts["tracks"].size() == 3 && (int) facts["tracks"][2]["track"] == 3, "facts for the AI are valid JSON");
@@ -588,16 +615,47 @@ namespace
         file.deleteFile();
     }
 
-    int snapshot(const juce::File& file)
+    void testScope()
+    {
+        std::cout << "Stereo field and levels" << std::endl;
+        Scope scope;
+        scope.prepare(48000.0);
+        auto a = sine(48000.0, 1.0, 1000.0, 0.5f);
+        a.applyGain(1, 0, a.getNumSamples(), 0.5f);
+        for (int at = 0; at + 480 <= a.getNumSamples(); at += 480)
+        {
+            const float* data[] = { a.getReadPointer(0, at), a.getReadPointer(1, at) };
+            scope.push(data, 2, 480);
+        }
+        checkNear(gainToDb(scope.takePeak(0)), -6.02, 0.05, "left peak");
+        checkNear(gainToDb(scope.takePeak(1)), -12.04, 0.05, "right peak");
+        checkNear(powerToDb(scope.getMeanSquare(0)), -9.03, 0.4, "left RMS");
+        Scope::Point p;
+        auto count = 0, wrong = 0;
+        while (scope.pop(p))
+        {
+            ++count;
+            wrong += std::abs(p.right - 0.5f * p.left) > 1.0e-5f ? 1 : 0;
+        }
+        check(count > 4000 && wrong == 0, "points keep left and right together: " + juce::String(count));
+        check(scope.takePeak(0) == 0.0f, "a peak is reported once");
+    }
+
+    int snapshot(const juce::File& file, int detail)
     {
         const auto album = makeAlbum(48000.0);
         auto p = makePlugin(48000.0);
         play(*p, album);
         set(*p, LoudnalyzerProcessor::targetId, -16.0f);
         set(*p, LoudnalyzerProcessor::modeId, 1.0f);
-        play(*p, album);
         std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());
-        dynamic_cast<LoudnalyzerEditor*>(editor.get())->refresh();
+        play(*p, album, 0, (int) (55.0 * 48000.0), false);
+        auto* e = dynamic_cast<LoudnalyzerEditor*>(editor.get());
+        e->showDetail(detail);
+        Scope::Point old;
+        while (p->scope.pop(old)) {}
+        play(*p, album, (int) (55.0 * 48000.0), (int) (55.4 * 48000.0), false);
+        e->refresh();
         const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.5f);
         file.deleteFile();
         juce::FileOutputStream out(file);
@@ -610,14 +668,14 @@ namespace
 int main(int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
-    if (argc == 3 && juce::String(argv[1]) == "--snapshot")
-        return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]));
+    if (argc >= 3 && juce::String(argv[1]) == "--snapshot")
+        return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), argc > 3 ? juce::String(argv[3]).getIntValue() : 0);
 
     const std::pair<const char*, std::function<void()>> sections[] = {
         { "meters", testMeters },
         { "album", [] { testAlbum(48000.0, 2); } },
         { "mono", [] { testAlbum(44100.0, 1); } },
-        { "dsp", [] { testSplitIsFlat(); testLimiter(); } },
+        { "dsp", [] { testSplitIsFlat(); testLimiter(); testScope(); } },
         { "editing", [] { testEditing(); testProfiles(); } },
         { "advice", testAdvice },
         { "ai", testEngineer },

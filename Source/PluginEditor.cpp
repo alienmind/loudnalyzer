@@ -28,7 +28,7 @@ namespace
 
     juce::String level(float v) { return v <= silenceDb + 0.5f ? juce::String("-") : juce::String(v, 1); }
 
-    enum Column { number = 1, start, length, lufs, range, peak, correlation, gain, trim, result, resultPeak, recommendation };
+    enum Column { number = 1, start, length, lufs, range, peak, correlation, gain, trim, result, resultPeak, recommendation, width, balance };
 
     class TrimSlider : public juce::Slider
     {
@@ -122,7 +122,7 @@ void AlbumOverview::paint(juce::Graphics& g)
     {
         g.setColour(dim);
         g.setFont(uiFont(14.0f));
-        g.drawText("Press Measure and play the album from start to end", area, juce::Justification::centred);
+        g.drawText("Press Listen and play the album from start to end", area, juce::Justification::centred);
     }
 }
 
@@ -136,17 +136,22 @@ void AlbumOverview::mouseDown(const juce::MouseEvent& e)
 }
 
 //==============================================================================
-void SpectrumPanel::update(std::shared_ptr<const AlbumView> v, int selectedTrack, bool isMultiband, const Chain& chain)
+void SpectrumPanel::update(std::shared_ptr<const AlbumView> v, int selectedTrack, bool isMultiband, const LoudnalyzerProcessor& p)
 {
-    std::array<float, numBands> now {};
+    std::array<float, numBands> newReduction {};
     for (int b = 0; b < numBands; ++b)
-        now[(size_t) b] = chain.getBandReduction(b);
-    if (v == view && selectedTrack == selected && isMultiband == multiband && now == reduction)
+        newReduction[(size_t) b] = p.chain.getBandReduction(b);
+    const auto shortTerm = p.live.shortTerm.load();
+    const auto hears = p.live.playing && shortTerm > -60.0f;
+    if (v == view && selectedTrack == selected && isMultiband == multiband && newReduction == reduction && ! hears && ! hearsSomething)
         return;
+    hearsSomething = hears;
+    for (size_t b = 0; b < numThirds; ++b)
+        now[b] += 0.4f * (juce::jmax(-80.0f, powerToDb(p.live.thirds[b]) - shortTerm) - now[b]);
     view = std::move(v);
     selected = selectedTrack;
     multiband = isMultiband;
-    reduction = now;
+    reduction = newReduction;
     repaint();
 }
 
@@ -159,7 +164,7 @@ void SpectrumPanel::paint(juce::Graphics& g)
     g.setFont(uiFont(11.0f));
     auto header = bounds.reduced(8.0f, 4.0f).removeFromTop(16.0f);
     g.setColour(dim);
-    g.drawText("Spectrum at equal loudness: album (grey)", header, juce::Justification::centredLeft);
+    g.drawText("Album (grey), now (filled)", header, juce::Justification::centredLeft);
     if (view == nullptr || ! juce::isPositiveAndBelow(selected, (int) view->album.tracks.size()))
         return;
     g.setColour(cyan);
@@ -208,6 +213,16 @@ void SpectrumPanel::paint(juce::Graphics& g)
         g.setColour(colour);
         g.strokePath(path, juce::PathStrokeType(thickness, juce::PathStrokeType::curved));
     };
+    if (hearsSomething)
+    {
+        juce::Path filled;
+        filled.startNewSubPath(area.getX(), area.getBottom());
+        for (int i = 0; i < numThirds; ++i)
+            filled.lineTo(juce::jlimit(area.getX(), area.getRight(), xOf(thirdCentre(i))), yOf(now[(size_t) i]));
+        filled.lineTo(area.getRight(), area.getBottom());
+        g.setColour(cyan.withAlpha(0.15f));
+        g.fillPath(filled);
+    }
     draw([&](size_t i) { return view->album.spectrumDb[i]; }, dim, 1.5f);
     draw([&](size_t i) { return powerToDb(p.stats.spectrum[i]) - p.stats.lufs; }, cyan, 2.0f);
 }
@@ -333,8 +348,9 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     look.setColour(juce::TableHeaderComponent::outlineColourId, lineColour);
     setLookAndFeel(&look);
 
-    measureButton.setTooltip("Listen to the album without changing it. Play it from start to end.");
-    applyButton.setTooltip("Apply the proposal while playing or exporting. Play it again to fill in the Result columns.");
+    measureButton.setTooltip("Measures the album and leaves the sound as it is. Play it from start to end.");
+    applyButton.setTooltip("Changes the sound that passes through: each track gets its gain. Leave this on and export from your DAW.\n"
+                           "Your clips and faders stay as they are. Playing it all fills in the Result columns.");
     clearButton.setTooltip("Forget everything measured, the trims and the joins.");
     copyButton.setTooltip("Copy the table as text, ready to paste into a spreadsheet.");
     measureButton.onClick = [this] { setMode(0); };
@@ -392,7 +408,19 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
 
     overview.onSelect = [this](int track) { table.selectRow(track); };
     addAndMakeVisible(overview);
+    addAndMakeVisible(stereo);
     addAndMakeVisible(spectrum);
+    addChildComponent(spectrogram);
+    addChildComponent(history);
+    constexpr const char* names[] = { "Spectrum", "Spectrogram", "History" };
+    for (int i = 0; i < (int) detailButtons.size(); ++i)
+    {
+        auto& b = detailButtons[(size_t) i];
+        b.setButtonText(names[i]);
+        b.onClick = [this, i] { showDetail(i); };
+        addAndMakeVisible(b);
+    }
+    showDetail(0);
 
     auto& header = table.getHeader();
     constexpr auto columnFlags = juce::TableHeaderComponent::visible | juce::TableHeaderComponent::resizable;
@@ -403,6 +431,8 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     header.addColumn("LRA", range, 44, 36, 90, columnFlags);
     header.addColumn("Peak", peak, 50, 40, 90, columnFlags);
     header.addColumn("Corr", correlation, 48, 40, 90, columnFlags);
+    header.addColumn("Width", width, 50, 40, 90, columnFlags);
+    header.addColumn("L/R", balance, 48, 40, 90, columnFlags);
     header.addColumn("GAIN", gain, 76, 60, 120, columnFlags);
     header.addColumn("Trim", trim, 80, 60, 140, columnFlags);
     header.addColumn("Result", result, 58, 50, 90, columnFlags);
@@ -427,8 +457,8 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     addChildComponent(aiSettings);
 
     setResizable(true, true);
-    setResizeLimits(980, 600, 2400, 1600);
-    setSize(1160, 760);
+    setResizeLimits(1080, 640, 2400, 1600);
+    setSize(1280, 820);
     refresh();
     startTimerHz(15);
 }
@@ -456,6 +486,7 @@ void LoudnalyzerEditor::refresh()
     const auto applying = processor.parameters.getRawParameterValue(LoudnalyzerProcessor::modeId)->load() >= 0.5f;
     measureButton.setToggleState(! applying, juce::dontSendNotification);
     applyButton.setToggleState(applying, juce::dontSendNotification);
+    repaint(modeArea);
 
     const auto profile = processor.getProfile();
     profileBox.setSelectedId(profile + 1, juce::dontSendNotification);
@@ -477,10 +508,23 @@ void LoudnalyzerEditor::refresh()
     }
 
     overview.update(view, processor.live.seconds, view->album.usedTarget, selected);
-    spectrum.update(view, selected, multibandToggle.getToggleState(), processor.chain);
+    spectrum.update(view, selected, multibandToggle.getToggleState(), processor);
+    spectrogram.update(view, selected, processor.live.seconds);
+    history.update(view, selected, processor.live.seconds);
+    stereo.update(processor.scope, processor.live.correlation);
     showAdvice();
     repaint(meterArea);
     repaint(statusArea);
+}
+
+void LoudnalyzerEditor::showDetail(int which)
+{
+    juce::Component* const panels[] = { &spectrum, &spectrogram, &history };
+    for (int i = 0; i < (int) detailButtons.size(); ++i)
+    {
+        panels[i]->setVisible(i == which);
+        detailButtons[(size_t) i].setToggleState(i == which, juce::dontSendNotification);
+    }
 }
 
 bool LoudnalyzerEditor::hasNotes(int track) const
@@ -492,7 +536,7 @@ bool LoudnalyzerEditor::hasNotes(int track) const
     measurements say on their own. */
 void LoudnalyzerEditor::showAdvice()
 {
-    askButton.setEnabled(! processor.isAskingEngineer() && ! view->album.tracks.empty());
+    askButton.setEnabled(! processor.isAskingEngineer() && ! view->listening && ! view->album.tracks.empty());
     askButton.setButtonText(processor.isAskingEngineer() ? "Asking..." : "Ask AI engineer");
 
     juce::AttributedString s;
@@ -501,7 +545,7 @@ void LoudnalyzerEditor::showAdvice()
     {
         for (const auto& a : list)
         {
-            add((a.where.isNotEmpty() ? a.where + "  " : juce::String()) + a.action, a.priority == Priority::high ? amber : text, true);
+            add((a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action, a.priority == Priority::high ? amber : text, true);
             add(a.why + "\n", dim);
         }
     };
@@ -546,8 +590,10 @@ juce::String LoudnalyzerEditor::statusText() const
     if (processor.getLostFrames() > 0)
         return "Some audio was not measured (the export ran too fast). Measure again by playing.";
     const auto& album = view->album;
+    if (view->listening)
+        return "Listening. Tracks are compared with the album when you stop playing.";
     if (album.tracks.empty())
-        return "Put Loudnalyzer last on the master, press Measure and play the whole album.";
+        return "Put Loudnalyzer last on the master, press Listen and play the whole album.";
 
     const auto target100 = processor.parameters.getRawParameterValue(LoudnalyzerProcessor::targetId)->load();
     auto s = juce::String((int) album.tracks.size()) + (album.tracks.size() == 1 ? " track. " : " tracks. ");
@@ -560,12 +606,25 @@ juce::String LoudnalyzerEditor::statusText() const
     return s;
 }
 
+/** What the user would get by exporting now. */
+juce::String LoudnalyzerEditor::modeText() const
+{
+    if (! applyButton.getToggleState())
+        return "Exporting now gives your original sound. This step only measures.";
+    if (view->album.tracks.empty())
+        return "Nothing measured yet, so there are no gains to use. Press Listen and play the album first.";
+    return "Exporting now gives the corrected sound. Leave this on and export from your DAW.";
+}
+
 void LoudnalyzerEditor::paint(juce::Graphics& g)
 {
     g.fillAll(background);
     g.setColour(text);
     g.setFont(uiFont(18.0f, true));
     g.drawText("Loudnalyzer", titleArea, juce::Justification::centredLeft);
+    g.setColour(applyButton.getToggleState() ? cyan : dim);
+    g.setFont(uiFont(13.0f));
+    g.drawText(modeText(), modeArea, juce::Justification::centredLeft);
 
     g.setColour(panel);
     g.fillRoundedRectangle(meterArea.toFloat(), 4.0f);
@@ -605,13 +664,14 @@ void LoudnalyzerEditor::resized()
     titleArea = top.removeFromLeft(130);
     measureButton.setBounds(top.removeFromLeft(110));
     top.removeFromLeft(4);
-    applyButton.setBounds(top.removeFromLeft(110));
+    applyButton.setBounds(top.removeFromLeft(170));
     clearButton.setBounds(top.removeFromRight(70));
     top.removeFromRight(4);
     copyButton.setBounds(top.removeFromRight(100));
     top.removeFromRight(12);
     profileBox.setBounds(top.removeFromRight(juce::jmin(320, top.getWidth() - 8)));
-    area.removeFromTop(8);
+    modeArea = area.removeFromTop(20).withTrimmedLeft(130);
+    area.removeFromTop(4);
 
     statusArea = area.removeFromBottom(18);
     area.removeFromBottom(4);
@@ -636,14 +696,22 @@ void LoudnalyzerEditor::resized()
 
     overview.setBounds(area.removeFromTop(juce::jmax(90, area.getHeight() / 4)));
     area.removeFromTop(8);
-    auto bottom = area.removeFromBottom(juce::jmax(150, area.getHeight() * 2 / 5));
+    auto bottom = area.removeFromBottom(juce::jmax(150, area.getHeight() * 9 / 20));
     area.removeFromBottom(8);
     table.setBounds(area);
-    meterArea = bottom.removeFromLeft(220);
+    meterArea = bottom.removeFromLeft(190);
+    bottom.removeFromLeft(8);
+    stereo.setBounds(bottom.removeFromLeft(juce::jmin(330, bottom.getWidth() / 3)));
     bottom.removeFromLeft(8);
     auto right = bottom.removeFromRight(bottom.getWidth() / 2);
     bottom.removeFromRight(8);
+    auto tabs = bottom.removeFromTop(24);
+    for (auto& b : detailButtons)
+        b.setBounds(tabs.removeFromLeft(bottom.getWidth() / 3).withTrimmedRight(4));
+    bottom.removeFromTop(4);
     spectrum.setBounds(bottom);
+    spectrogram.setBounds(bottom);
+    history.setBounds(bottom);
     auto buttons = right.removeFromTop(24);
     askButton.setBounds(buttons.removeFromLeft(140));
     buttons.removeFromLeft(4);
@@ -684,6 +752,13 @@ void LoudnalyzerEditor::paintCell(juce::Graphics& g, int row, int column, int w,
         case range:       s = juce::String(p.stats.range, 1); break;
         case peak:        s = level(p.stats.truePeakDb); break;
         case correlation: s = fixed(p.stats.correlation, 2); colour = p.stats.correlation < -0.05f ? red : text; break;
+        case width:       s = p.stats.widthDb <= -60.0f ? juce::String("mono") : fixed(p.stats.widthDb, 1); break;
+        case balance:
+            s = fixed(std::abs(p.stats.balanceDb), 1);
+            if (s != "0.0")
+                s = (p.stats.balanceDb > 0.0f ? "L " : "R ") + s;
+            colour = std::abs(p.stats.balanceDb) > 1.5f ? amber : text;
+            break;
         case gain:
             s = signedNumber(p.gainDb) + " dB";
             colour = p.gainDb >= 0.0f ? green : amber;
@@ -770,6 +845,12 @@ juce::String LoudnalyzerEditor::getCellTooltip(int row, int column)
     const auto& p = view->album.tracks[(size_t) row];
     if (column == recommendation)
         return "Click the row to read everything about this track";
+    if (column == start)
+        return "Place on the DAW timeline. Times in the recommendations count from the start of the track.";
+    if (column == width)
+        return "Sides against the middle, in dB. Nearer to 0 is wider, above 0 cancels in mono.";
+    if (column == balance)
+        return "The louder side, and by how many dB.";
     if (column == gain)
         return "Up to " + signedNumber(p.maxGainDb) + " dB fits under the ceiling.\nExpected: " + juce::String(p.expectedLufs, 1)
              + " LUFS.\nFilters and compression take " + juce::String(p.lossDb, 1) + " dB, made up in this gain.";

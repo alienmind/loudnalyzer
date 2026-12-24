@@ -41,9 +41,14 @@ trims are stored as times, so they survive measuring again.
 
 Low and high cut, Linkwitz-Riley split with phase compensation, compressor, track gain (50 ms ramp
 at the cut, no ramp when the play head jumps), true peak limiter with 5 ms look-ahead. Latency is
-constant in both modes and in bypass: 5 ms plus 6 samples. Measure and Apply crossfade in 20 ms.
+constant in both modes and in bypass: 5 ms plus 6 samples. The modes are called Listen (measure) and
+Correct the sound (apply) on screen. They crossfade in 20 ms.
 
 ## Advice and AI
+
+Advice that compares with the album waits until the album has been heard: `makePlan` gets the place
+being measured, skips the track there, and compares nothing until playing stops. "Listening" means
+that measurements came in during the last second, because some hosts just stop calling after an export.
 
 `Core/Advice.cpp` holds the rules. `Ai/Engineer` sends the same facts to an OpenAI compatible
 `/chat/completions`, with `prompts/mastering_engineer.md` as the system prompt. It lists the

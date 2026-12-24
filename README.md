@@ -15,12 +15,18 @@ Status: 0.1.0, not tried in a DAW yet. The tests run the real plugin without one
 
 1. Lay out the album on the timeline, on one track or several, with silence between the songs.
    Put Loudnalyzer last on the master.
-2. **Measure**: play the album from start to end. The audio is not changed. Order does not
+2. **1 Listen**: play the album from start to end. The audio is not changed. Order does not
    matter: play one song again and only that song is measured again.
 3. Read the table: loudness, range, true peak and correlation of each track, the proposed
    **gain**, and a recommendation. Click a row to read everything about that track. Correct a
    gain with **Trim** if you like.
-4. **Apply**: play or export. The Result columns show what really came out.
+4. **2 Correct the sound**: the plugin now changes what passes through it. Leave this on and export
+   from your DAW as usual. Your clips and faders stay as they are. The Result columns show what
+   really came out.
+
+When you export, turn off Normalize in the DAW: it would change the levels again. Leave the fader of
+the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press Clear and
+listen again.
 
 If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
 Copy table puts everything on the clipboard for a spreadsheet, for doing the changes by hand.
@@ -59,6 +65,20 @@ the meter shows it when it does.
 The table always has advice worked out from the measurements: which peaks hold a track back and
 by how much, which band is too strong or weak against the album and which track to compare with,
 mono and balance problems, tracks that are already dense.
+
+Times count from the start of the track, wherever it lies on the timeline. The timeline position is
+next to them. While you play in Listen, a track gets its advice when it ends, and nothing is
+compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
+was not played from start to end says so.
+
+## What you see
+
+- **Levels and stereo field**, live: peak and RMS of left and right, a polar plot of the stereo
+  image, correlation and balance. The table has correlation, width and balance of each track.
+- **Spectrum**: the selected track against the album, and what plays now.
+- **Spectrogram** of the selected track.
+- **History** of the selected track: momentary and short term loudness, integrated loudness, target,
+  the peaks that hold it back, and correlation below.
 
 **Ask AI engineer** is optional and uses your own key. Under AI settings enter an API address
 that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local server on

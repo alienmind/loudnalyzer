@@ -37,7 +37,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::create
     const Settings d;
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { modeId, 1 }, "Mode",
-                                                            juce::StringArray { "Measure", "Apply" }, 0));
+                                                            juce::StringArray { "Listen", "Correct the sound" }, 0));
     layout.add(makeFloat(targetId, "Target loudness", -30.0f, -8.0f, 0.1f, d.targetLufs, "LUFS"));
     layout.add(makeFloat(ceilingId, "True peak ceiling", -6.0f, 0.0f, 0.1f, d.ceilingDb, "dBTP"));
     layout.add(makeBool(equalId, "Equal tracks", d.equalTracks));
@@ -99,6 +99,7 @@ void LoudnalyzerProcessor::prepareToPlay(double sampleRate, int)
 {
     analyser.prepare(sampleRate, getMainBusNumInputChannels());
     chain.prepare(sampleRate, getMainBusNumInputChannels());
+    scope.prepare(sampleRate);
     setLatencySamples(chain.getLatency());
 }
 
@@ -149,6 +150,7 @@ void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypass
         analyser.push(buffer.getArrayOfReadPointers(), channels, samples, position, false);
 
     chain.process(buffer.getArrayOfWritePointers(), channels, samples, seconds, planForAudio.read(), applying);
+    scope.push(buffer.getArrayOfReadPointers(), channels, samples);
 
     if (measuring && applying)
         analyser.push(buffer.getArrayOfReadPointers(), channels, samples, position - chain.getLatency(), true);
@@ -159,9 +161,15 @@ void LoudnalyzerProcessor::update(bool force)
 {
     const juce::ScopedLock sl(albumLock);
 
+    const auto now = juce::Time::getMillisecondCounter();
     Frame f;
     while (analyser.pop(f))
     {
+        if (! f.ofOutput)
+        {
+            lastInputTime = now;
+            lastInputSeconds = f.index * frameSeconds;
+        }
         (f.ofOutput ? output : input).add(f);
         changed = true;
 
@@ -178,6 +186,8 @@ void LoudnalyzerProcessor::update(bool force)
         if (recentCount >= 30)
             live.shortTerm = average(30);
         live.peakDb = gainToDb(f.peak);
+        for (size_t b = 0; b < numThirds; ++b)
+            live.thirds[b] = f.thirds[b];
         const auto scale = std::sqrt((double) f.ll * f.rr);
         live.correlation = scale > 1.0e-12 ? (float) (f.lr / scale) : 0.0f;
     }
@@ -185,15 +195,18 @@ void LoudnalyzerProcessor::update(bool force)
     // New measurements arrive all the time while playing: planning twice a second is enough.
     // A changed setting must be heard at once.
     const auto newSettings = readSettings();
-    const auto now = juce::Time::getMillisecondCounter();
-    if (! force && newSettings == settings && (! changed || now - lastPlanTime < 500))
+    // After an export some hosts just stop calling, so "playing" alone is not enough.
+    const auto listening = live.playing && mode->load() < 0.5f && lastInputSeconds >= 0.0 && now - lastInputTime < 1000;
+    if (! force && newSettings == settings && listening == wasListening && (! changed || now - lastPlanTime < 500))
         return;
     settings = newSettings;
+    wasListening = listening;
     changed = false;
     lastPlanTime = now;
 
     auto next = std::make_shared<AlbumView>();
-    next->album = makePlan(input.findTracks(settings, joins), settings, trims);
+    next->album = makePlan(input.findTracks(settings, joins), settings, trims, listening ? lastInputSeconds : -1.0);
+    next->listening = listening;
     planForAudio.write(next->album.plan);
 
     for (const auto& t : next->album.tracks)
@@ -209,8 +222,13 @@ void LoudnalyzerProcessor::update(bool force)
         next->notesAreOld = notesAlbum != describe(next->album);
     }
     next->loudness.reserve(input.getFrames().size());
+    next->correlation.reserve(input.getFrames().size());
     for (const auto& frame : input.getFrames())
+    {
         next->loudness.push_back(frame.valid ? powerToLufs(frame.kPower) : silenceDb);
+        const auto scale = std::sqrt((double) frame.ll * frame.rr);
+        next->correlation.push_back(frame.valid && scale > 1.0e-9 ? (float) (frame.lr / scale) : 0.0f);
+    }
 
     const juce::ScopedLock vl(viewLock);
     view = std::move(next);

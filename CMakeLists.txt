@@ -61,6 +61,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/Ai/Engineer.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/Panels.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 

@@ -43,32 +43,35 @@ namespace norm
             const auto worst = places.front().db - allowed;
             Advice a;
             a.priority = shortBy >= 1.0f ? Priority::high : Priority::medium;
-            a.where = formatTime(places.front().time - p.stats.start);
             if (places.size() <= 6)
             {
-                juce::StringArray list;
+                juce::StringArray list, onTimeline;
                 for (const auto& m : places)
-                    list.add(formatTime(m.time - p.stats.start) + " by " + oneDecimal(m.db - allowed) + " dB");
+                {
+                    list.add(formatTime(m.time - p.stats.start) + (list.isEmpty() ? " into the track by " : " by ") + oneDecimal(m.db - allowed) + " dB");
+                    onTimeline.add(formatTime(m.time));
+                }
                 a.action = "Turn down " + juce::String(places.size() == 1 ? "one peak" : juce::String((int) places.size()) + " peaks")
                          + " in the mix: " + list.joinIntoString(", ");
                 a.why = "Only " + juce::String(places.size() == 1 ? "this place stops" : "these places stop")
-                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. The rest fits under the ceiling.";
+                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. The rest fits under the ceiling. On the DAW timeline: "
+                      + onTimeline.joinIntoString(", ") + ".";
             }
             else
             {
                 a.action = "Control the loudest hits in the mix by about " + oneDecimal(worst)
                          + " dB (transient shaper or limiter on that instrument), or accept a lower level";
-                a.why = "Peaks go over in " + juce::String((int) places.size()) + " places, the highest at " + a.where
-                      + ". The track ends " + oneDecimal(shortBy) + " dB short of the target.";
+                a.why = "Peaks go over in " + juce::String((int) places.size()) + " places, the highest " + formatTime(places.front().time - p.stats.start)
+                      + " into the track (" + formatTime(places.front().time) + " on the DAW timeline). The track ends " + oneDecimal(shortBy) + " dB short of the target.";
             }
             p.advice.push_back(a);
         }
 
-        void adviseTone(AlbumPlan& album, size_t index, const Settings& s)
+        void adviseTone(AlbumPlan& album, size_t index, const Settings& s, bool compare)
         {
             auto& p = album.tracks[index];
             const auto& crossovers = album.plan.crossovers;
-            for (size_t b = 0; b < numBands; ++b)
+            for (size_t b = 0; compare && b < numBands; ++b)
             {
                 const auto difference = p.againstAlbumDb[b];
                 if (std::abs(difference) < 2.0f)
@@ -131,7 +134,7 @@ namespace norm
             }
         }
 
-        void adviseStereoAndDynamics(Proposal& p, float medianRange, bool alone)
+        void adviseStereoAndDynamics(Proposal& p, float medianRange, bool compare)
         {
             const auto& t = p.stats;
             if (t.correlation < -0.05f)
@@ -145,7 +148,7 @@ namespace norm
             if (peakToLoudness < 8.0f && t.range < 4.0f && t.end - t.start > 30.0)
                 p.advice.push_back({ Priority::medium, {}, "Ease the compression or limiting in the mix",
                                      "Peaks are only " + oneDecimal(peakToLoudness) + " dB over the loudness and LRA is " + oneDecimal(t.range) + ": it is already dense." });
-            if (! alone && t.range > medianRange + 6.0f)
+            if (compare && t.range > medianRange + 6.0f)
                 p.advice.push_back({ Priority::low, {}, "Check that the quiet parts are still heard, and automate them up in the mix if not",
                                      "LRA is " + oneDecimal(t.range) + " LU against " + oneDecimal(medianRange) + " for the album." });
             if (p.wantedGainDb > maxCorrectionDb + 0.05f)
@@ -166,24 +169,36 @@ namespace norm
         return juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2);
     }
 
-    void addAdvice(AlbumPlan& album, const Settings& s)
+    void addAdvice(AlbumPlan& album, const Settings& s, double listeningAt)
     {
         std::vector<float> ranges;
         for (const auto& p : album.tracks)
             ranges.push_back(p.stats.range);
         std::sort(ranges.begin(), ranges.end());
+        const auto compare = listeningAt < 0.0 && album.tracks.size() >= minTracksToCompare;
         const auto medianRange = ranges.empty() ? 0.0f : ranges[ranges.size() / 2];
 
         for (size_t i = 0; i < album.tracks.size(); ++i)
         {
             auto& p = album.tracks[i];
             p.advice.clear();
+            if (listeningAt >= p.stats.start && listeningAt < p.stats.end + s.minGapSeconds)
+            {
+                p.advice.push_back({ Priority::low, {}, "Listening...", "Advice about this track comes when it ends." });
+                continue;
+            }
             advisePeaks(p, s);
-            adviseTone(album, i, s);
-            adviseStereoAndDynamics(p, medianRange, album.tracks.size() == 1);
+            adviseTone(album, i, s, compare);
+            adviseStereoAndDynamics(p, medianRange, compare);
+            if (! p.stats.wholeHeard)
+                p.advice.push_back({ Priority::medium, {}, "Play this track from start to end",
+                                     "Part of it, or the silence around it, was not measured, so its numbers can still change." });
             std::stable_sort(p.advice.begin(), p.advice.end(), [](const Advice& a, const Advice& b) { return a.priority < b.priority; });
             if (p.advice.empty())
-                p.advice.push_back({ Priority::low, {}, "Nothing to fix: the gain is enough", "Level, tone and stereo fit the rest of the album." });
+                p.advice.push_back({ Priority::low, {}, "Nothing to fix: the gain is enough",
+                                     compare ? "Level, tone and stereo fit the rest of the album."
+                                     : listeningAt >= 0.0 ? "Level and stereo are fine. It is compared with the album when you stop playing."
+                                     : "Level and stereo are fine. Comparing the tone needs at least " + juce::String((int) minTracksToCompare) + " tracks." });
         }
     }
 }

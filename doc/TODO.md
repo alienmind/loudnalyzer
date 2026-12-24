@@ -2,7 +2,7 @@
 
 ## First
 
-- Try it in Live: load, Measure an album, Apply, export, save and reopen the set. Check typing and
+- Try it in Live: load, Listen to an album, Correct the sound, export, save and reopen the set. Check typing and
   pasting in AI settings, and that the space bar still starts Live.
 - Ask AI engineer with a real key. Only tested against a fake local service so far.
 - Run the AU and VST3 on a Mac. CI only compiles them and runs the tests.
@@ -14,6 +14,28 @@
   peaks (3.8 dB in a test track full of sub bass), so such a track ends lower than it could. Use
   the peak measured in Apply to raise the gain on a second pass.
 - Expected loudness was up to 0.4 dB too high in the tests. Correct it from the Result too.
+
+## Export helper (asked for)
+
+Goal: one file per track, without selecting and exporting each one by hand in Live. Options, to
+decide after a look at what each really allows:
+
+- **The plugin cuts it itself**, any DAW: in Apply, write the output of each track to its own WAV
+  while an export or playback runs. One pass gives all tracks. Never write from the audio thread.
+  Open: bit depth and dither, how much silence to keep at the ends, file names, what to do when a
+  file exists.
+- **Cut a finished export**: drop the exported album on the window, get one file per track from the
+  known cuts. Simplest, no audio thread involved.
+- **Live, today, when each song is on its own Live track**: export with Rendered Track set to All
+  Individual Tracks and Include Return and Main Effects on. Gives a file per track, but each is as
+  long as the selection. Try it with the plugin on Main. Every pass is silent where the other songs
+  are, so it must run in Correct the sound, and the Result columns are probably wrong afterwards.
+- **Live's own export**, through the Max for Live companion: set the arrangement loop or selection
+  to each track, then export. Confirm first in the Live Object Model whether export can be started
+  from a script at all. If not, the companion can only prepare the range, one click per track.
+- **Locators** on the timeline as exact cuts instead of silence, also for gapless albums, and their
+  names as track and file names. A VST3 is not expected to see them: that needs the companion.
+  Without it: type or paste the times.
 
 ## Ideas
 

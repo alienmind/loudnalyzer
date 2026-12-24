@@ -7,6 +7,7 @@
 #include "Core/Analyser.h"
 #include "Core/Chain.h"
 #include "Core/Profiles.h"
+#include "Core/Scope.h"
 
 /** What the editor draws. Made on the analysis thread and never changed afterwards. */
 struct AlbumView
@@ -14,6 +15,8 @@ struct AlbumView
     norm::AlbumPlan album;
     std::vector<norm::TrackStats> results;   // same order as album.tracks; -100 LUFS: not played yet
     std::vector<float> loudness;             // LUFS of each 100 ms, -100 where silent or not measured
+    std::vector<float> correlation;          // the same frames, 0 where silent or not measured
+    bool listening = false;                  // measuring right now: the album is not complete
     std::vector<double> joins;
     ai::Notes notes;                         // empty, or one entry per track
     bool notesAreOld = false;                // the album was measured again since
@@ -77,9 +80,11 @@ public:
         std::atomic<float> momentary { norm::silenceDb }, shortTerm { norm::silenceDb }, peakDb { norm::silenceDb }, correlation { 0.0f };
         std::atomic<double> seconds { -1.0 };
         std::atomic<bool> playing { false }, hasTimeline { true };
+        std::array<std::atomic<float>, norm::numThirds> thirds {};
     };
     Live live;
     norm::Chain chain;
+    norm::Scope scope;
     int getLostFrames() const { return analyser.getLostFrames(); }
 
     juce::AudioProcessorValueTreeState parameters;
@@ -116,7 +121,9 @@ private:
     std::vector<norm::Trim> trims;
     norm::Settings settings;
     bool changed = true;
-    juce::uint32 lastPlanTime = 0;
+    juce::uint32 lastPlanTime = 0, lastInputTime = 0;
+    double lastInputSeconds = -1.0;
+    bool wasListening = false;
     std::array<norm::Frame, 30> recent {};
     int recentCount = 0;
 
