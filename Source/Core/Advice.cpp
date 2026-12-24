@@ -1,0 +1,189 @@
+#include "Album.h"
+#include <algorithm>
+
+namespace norm
+{
+    namespace
+    {
+        juce::String oneDecimal(float v) { return juce::String(v, 1); }
+        juce::String hertz(double hz)
+        {
+            // Two significant digits: a third octave is not more exact than that.
+            const auto step = std::pow(10.0, std::floor(std::log10(hz)) - 1.0);
+            const auto rounded = std::round(hz / step) * step;
+            return rounded >= 1000.0 ? juce::String(rounded / 1000.0, 1) + " kHz" : juce::String(juce::roundToInt(rounded)) + " Hz";
+        }
+
+        void advisePeaks(Proposal& p, const Settings& s)
+        {
+            if (! p.limitedByPeak)
+                return;
+
+            // Every place that would go over the ceiling with the gain the target asks for. Places
+            // closer than 3 s are one event for whoever has to fix them.
+            const auto wanted = juce::jmin(p.wantedGainDb, maxCorrectionDb);
+            const auto allowed = s.ceilingDb - wanted;
+            std::vector<PeakMoment> places;
+            double lastOver = -100.0;
+            for (const auto& m : p.stats.peakBySecond)
+            {
+                if (m.db <= allowed + 0.05f)
+                    continue;
+                if (m.time - lastOver > 3.0)
+                    places.push_back(m);
+                else if (m.db > places.back().db)
+                    places.back() = m;
+                lastOver = m.time;
+            }
+            if (places.empty())
+                return;
+            std::sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.db > b.db; });
+
+            const auto shortBy = wanted - p.gainDb;
+            const auto worst = places.front().db - allowed;
+            Advice a;
+            a.priority = shortBy >= 1.0f ? Priority::high : Priority::medium;
+            a.where = formatTime(places.front().time - p.stats.start);
+            if (places.size() <= 6)
+            {
+                juce::StringArray list;
+                for (const auto& m : places)
+                    list.add(formatTime(m.time - p.stats.start) + " by " + oneDecimal(m.db - allowed) + " dB");
+                a.action = "Turn down " + juce::String(places.size() == 1 ? "one peak" : juce::String((int) places.size()) + " peaks")
+                         + " in the mix: " + list.joinIntoString(", ");
+                a.why = "Only " + juce::String(places.size() == 1 ? "this place stops" : "these places stop")
+                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. The rest fits under the ceiling.";
+            }
+            else
+            {
+                a.action = "Control the loudest hits in the mix by about " + oneDecimal(worst)
+                         + " dB (transient shaper or limiter on that instrument), or accept a lower level";
+                a.why = "Peaks go over in " + juce::String((int) places.size()) + " places, the highest at " + a.where
+                      + ". The track ends " + oneDecimal(shortBy) + " dB short of the target.";
+            }
+            p.advice.push_back(a);
+        }
+
+        void adviseTone(AlbumPlan& album, size_t index, const Settings& s)
+        {
+            auto& p = album.tracks[index];
+            const auto& crossovers = album.plan.crossovers;
+            for (size_t b = 0; b < numBands; ++b)
+            {
+                const auto difference = p.againstAlbumDb[b];
+                if (std::abs(difference) < 2.0f)
+                    continue;
+                const auto tooMuch = difference > 0.0f;
+
+                // Where in the band the difference is largest.
+                const auto from = b == 0 ? 0.0 : (double) crossovers[b - 1];
+                const auto to = b == numBands - 1 ? 1.0e6 : (double) crossovers[b];
+                auto largest = 0.0f;
+                auto hz = from;
+                for (int t = 0; t < numThirds; ++t)
+                {
+                    const auto centre = thirdCentre(t);
+                    // Below 35 Hz and above 14 kHz differences are large and hardly heard.
+                    if (centre < from || centre > to || centre < 35.0 || centre > 14000.0)
+                        continue;
+                    const auto level = powerToDb(p.stats.spectrum[(size_t) t]) - p.stats.lufs;
+                    const auto d = (level - album.spectrumDb[(size_t) t]) * (tooMuch ? 1.0f : -1.0f);
+                    if (d > largest)
+                    {
+                        largest = d;
+                        hz = centre;
+                    }
+                }
+                if (largest <= 0.0f)
+                    continue;
+
+                // The track at the other end, to compare by ear.
+                size_t other = index;
+                for (size_t i = 0; i < album.tracks.size(); ++i)
+                    if ((album.tracks[i].againstAlbumDb[b] < album.tracks[other].againstAlbumDb[b]) == tooMuch
+                        && album.tracks[i].againstAlbumDb[b] != album.tracks[other].againstAlbumDb[b])
+                        other = i;
+
+                Advice a;
+                a.priority = std::abs(difference) >= 4.0f ? Priority::high : Priority::medium;
+                const auto amount = juce::jlimit(1.0f, 4.0f, std::abs(difference) * 0.6f);
+                const juce::String shape = b == 0 && hz < 60.0 ? "low shelf" : b == numBands - 1 && hz > 7000.0 ? "high shelf" : "wide bell";
+                a.action = juce::String(tooMuch ? "Cut" : "Raise") + " about " + oneDecimal(amount) + " dB around " + hertz(hz) + " (" + shape + ")";
+                a.why = juce::String(bandName((int) b)) + " band is " + oneDecimal(std::abs(difference)) + " dB "
+                      + (tooMuch ? "too strong" : "too weak") + " for this album";
+                if (other != index)
+                    a.why << ", and " << oneDecimal(std::abs(difference - album.tracks[other].againstAlbumDb[b])) << " dB "
+                          << (tooMuch ? "above" : "below") << " track " << (int) other + 1;
+                a.why << ".";
+                if (tooMuch && s.multiband && p.reductionDb[b] < -0.2f)
+                    a.why << " The compressor here already takes " << oneDecimal(-p.reductionDb[b]) << " dB; the mix is the better place.";
+                p.advice.push_back(a);
+            }
+
+            // One third octave far above both sides, all through the track.
+            for (int t = 4; t < numThirds - 4; ++t)
+            {
+                const auto at = [&p](int i) { return powerToDb(p.stats.spectrum[(size_t) i]); };
+                const auto above = at(t) - 0.25f * (at(t - 2) + at(t - 1) + at(t + 1) + at(t + 2));
+                if (above >= 10.0f && at(t) - p.stats.lufs > -20.0f)
+                    p.advice.push_back({ Priority::low, {}, "Listen for a resonance around " + hertz(thirdCentre(t)),
+                                         "It stands " + oneDecimal(above) + " dB over the frequencies next to it. Fine if it is a drone or the key of the song." });
+            }
+        }
+
+        void adviseStereoAndDynamics(Proposal& p, float medianRange, bool alone)
+        {
+            const auto& t = p.stats;
+            if (t.correlation < -0.05f)
+                p.advice.push_back({ Priority::high, {}, "Check the track in mono and narrow the widest element, the bass first",
+                                     "Correlation is " + juce::String(t.correlation, 2) + ": left and right cancel each other on mono speakers." });
+            if (std::abs(t.balanceDb) > 1.5f)
+                p.advice.push_back({ Priority::medium, {}, "Move the balance towards the " + juce::String(t.balanceDb > 0.0f ? "right" : "left"),
+                                     juce::String(t.balanceDb > 0.0f ? "Left" : "Right") + " is " + oneDecimal(std::abs(t.balanceDb)) + " dB louder over the whole track." });
+
+            const auto peakToLoudness = t.truePeakDb - t.lufs;
+            if (peakToLoudness < 8.0f && t.range < 4.0f && t.end - t.start > 30.0)
+                p.advice.push_back({ Priority::medium, {}, "Ease the compression or limiting in the mix",
+                                     "Peaks are only " + oneDecimal(peakToLoudness) + " dB over the loudness and LRA is " + oneDecimal(t.range) + ": it is already dense." });
+            if (! alone && t.range > medianRange + 6.0f)
+                p.advice.push_back({ Priority::low, {}, "Check that the quiet parts are still heard, and automate them up in the mix if not",
+                                     "LRA is " + oneDecimal(t.range) + " LU against " + oneDecimal(medianRange) + " for the album." });
+            if (p.wantedGainDb > maxCorrectionDb + 0.05f)
+                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.wantedGainDb - maxCorrectionDb) + " dB or more",
+                                     "The track is " + oneDecimal(p.wantedGainDb) + " dB under the target. Loudnalyzer adds " + juce::String(juce::roundToInt(maxCorrectionDb)) + " dB at most." });
+        }
+    }
+
+    const char* bandName(int band)
+    {
+        constexpr const char* names[numBands] = { "Low", "Low-mid", "High-mid", "High" };
+        return names[juce::jlimit(0, numBands - 1, band)];
+    }
+
+    juce::String formatTime(double seconds)
+    {
+        const auto s = juce::roundToInt(std::floor(juce::jmax(0.0, seconds)));
+        return juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2);
+    }
+
+    void addAdvice(AlbumPlan& album, const Settings& s)
+    {
+        std::vector<float> ranges;
+        for (const auto& p : album.tracks)
+            ranges.push_back(p.stats.range);
+        std::sort(ranges.begin(), ranges.end());
+        const auto medianRange = ranges.empty() ? 0.0f : ranges[ranges.size() / 2];
+
+        for (size_t i = 0; i < album.tracks.size(); ++i)
+        {
+            auto& p = album.tracks[i];
+            p.advice.clear();
+            advisePeaks(p, s);
+            adviseTone(album, i, s);
+            adviseStereoAndDynamics(p, medianRange, album.tracks.size() == 1);
+            std::stable_sort(p.advice.begin(), p.advice.end(), [](const Advice& a, const Advice& b) { return a.priority < b.priority; });
+            if (p.advice.empty())
+                p.advice.push_back({ Priority::low, {}, "Nothing to fix: the gain is enough", "Level, tone and stereo fit the rest of the album." });
+        }
+    }
+}

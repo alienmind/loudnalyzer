@@ -1,0 +1,121 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "PluginProcessor.h"
+
+/** Loudness of the whole album over time, with the tracks found and the play head. */
+class AlbumOverview : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void update(std::shared_ptr<const AlbumView>, double playSeconds, float target, int selected);
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    std::function<void(int)> onSelect;
+
+private:
+    double length() const;
+    std::shared_ptr<const AlbumView> view;
+    double seconds = -1.0;
+    float targetLufs = -14.0f;
+    int selected = -1;
+};
+
+/** Average spectrum of the album against the selected track, with the bands. */
+class SpectrumPanel : public juce::Component
+{
+public:
+    void update(std::shared_ptr<const AlbumView>, int selected, bool multiband, const norm::Chain&);
+    void paint(juce::Graphics&) override;
+
+private:
+    std::shared_ptr<const AlbumView> view;
+    int selected = -1;
+    bool multiband = true;
+    std::array<float, norm::numBands> reduction {};
+};
+
+/** Where the user brings their own AI key. */
+class AiSettingsPanel : public juce::Component
+{
+public:
+    AiSettingsPanel();
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void open();
+
+private:
+    ai::Account typed() const;
+    void loadModels();
+
+    ai::AccountStore store;
+    juce::Label urlLabel { {}, "API address" }, keyLabel { {}, "API key" }, modelLabel { {}, "Model" }, status;
+    juce::TextEditor url, key;
+    juce::ComboBox model;
+    juce::TextButton listButton { "List models" }, saveButton { "Save" }, cancelButton { "Cancel" };
+    ai::Client client;
+};
+
+class LoudnalyzerEditor : public juce::AudioProcessorEditor,
+                          private juce::Timer,
+                          private juce::TableListBoxModel
+{
+public:
+    explicit LoudnalyzerEditor(LoudnalyzerProcessor&);
+    ~LoudnalyzerEditor() override;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+    /** Reads the processor and redraws. The timer does this 15 times a second. */
+    void refresh();
+
+private:
+    void timerCallback() override { refresh(); }
+
+    int getNumRows() override;
+    void paintRowBackground(juce::Graphics&, int row, int w, int h, bool selected) override;
+    void paintCell(juce::Graphics&, int row, int column, int w, int h, bool selected) override;
+    juce::Component* refreshComponentForCell(int row, int column, bool selected, juce::Component*) override;
+    void selectedRowsChanged(int row) override;
+    void cellClicked(int row, int column, const juce::MouseEvent&) override;
+    juce::String getCellTooltip(int row, int column) override;
+
+    void setMode(int);
+    void setParameter(const char* id, float value);
+    juce::String statusText() const;
+    void showAdvice();
+    bool hasNotes(int track) const;
+
+    LoudnalyzerProcessor& processor;
+    juce::LookAndFeel_V4 look;
+    std::shared_ptr<const AlbumView> view;
+    int selected = 0;
+
+    juce::TextButton measureButton { "1  Measure" }, applyButton { "2  Apply" }, clearButton { "Clear" }, copyButton { "Copy table" };
+    juce::ComboBox presetBox;
+
+    struct Knob
+    {
+        juce::Label label;
+        juce::Slider slider;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    };
+    Knob target, ceiling, lowCut, highCut, compression, silence, gap;
+    juce::ToggleButton equalToggle { "Equal tracks" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband (auto)" };
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
+
+    AlbumOverview overview;
+    SpectrumPanel spectrum;
+    juce::TableListBox table;
+    juce::TextButton askButton { "Ask AI engineer" }, aiSettingsButton { "AI settings" };
+    juce::TextEditor adviceText;
+    juce::String shownAdvice;
+    AiSettingsPanel aiSettings;
+    juce::Rectangle<int> meterArea, statusArea, titleArea;
+    float limiterDb = 0.0f;
+    int limiterHold = 0;
+
+    juce::TooltipWindow tooltips { this, 600 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LoudnalyzerEditor)
+};

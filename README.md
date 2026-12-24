@@ -1,4 +1,88 @@
 # Loudnalyzer
 
-**Gentle mastering for whole albums.** An audio plugin that goes last on the master channel, measures the
-album and gives each track one gain, so that all songs sit at a comparable loudness and keep their dynamics.
+![Loudnalyzer](doc/logo.jpg)
+
+Loudness normalizer and analyzer for whole albums. Put it last on the master channel, play the
+album once, and it finds the tracks, measures them and proposes one gain per track so they all
+sit at a comparable loudness. VST3, AU and AAX.
+
+It is not a mastering suite. Each track gets **one fixed gain**, changed only in the silence
+between tracks, so every track keeps its dynamics. Peaks never go over the ceiling you set.
+
+Status: 0.1.0, not tried in a DAW yet. The tests run the real plugin without one.
+
+## Using it
+
+1. Lay out the album on the timeline, on one track or several, with silence between the songs.
+   Put Loudnalyzer last on the master.
+2. **Measure**: play the album from start to end. The audio is not changed. Order does not
+   matter: play one song again and only that song is measured again.
+3. Read the table: loudness, range, true peak and correlation of each track, the proposed
+   **gain**, and a recommendation. Click a row to read everything about that track. Correct a
+   gain with **Trim** if you like.
+4. **Apply**: play or export. The Result columns show what really came out.
+
+If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
+Copy table puts everything on the clipboard for a spreadsheet, for doing the changes by hand.
+
+| Control | What it does |
+|---|---|
+| Target | Integrated loudness for every track. Service presets fill in target and ceiling |
+| Ceiling | True peak limit, your headroom. A track that would go over is raised less |
+| Equal tracks | When a track cannot reach the target, lowers it for all, so they still match |
+| Low and high cut | 12 dB per octave, the same for the whole album |
+| Multiband (auto) | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
+| Max compression | No band is turned down by more than this. 2 dB by default |
+| Silence below, Shortest gap | What counts as a cut between tracks |
+
+A true peak limiter sits at the end as a safety net. The gains are chosen so it should not work;
+the meter shows it when it does.
+
+## Recommendations
+
+The table always has advice worked out from the measurements: which peaks hold a track back and
+by how much, which band is too strong or weak against the album and which track to compare with,
+mono and balance problems, tracks that are already dense.
+
+**Ask AI engineer** is optional and uses your own key. Under AI settings enter an API address
+that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local server on
+`http://localhost`), your key, and a model. Then:
+
+- It sends only measurements, and only when you press the button. No audio, names or project data.
+- The key is kept for your user on this computer, encrypted on Windows, never in the DAW project.
+- The answers are saved with the project. They are advice: the AI changes nothing.
+
+The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
+
+## Limits
+
+- The host must report a timeline position. Without one the tracks cannot be told apart.
+- Tracks that run into each other without silence count as one.
+- Up to 64 tracks and 4 hours. Mono or stereo.
+- AAX is experimental: never run in Pro Tools and not PACE-signed, so only Pro Tools Developer
+  can load it. AU has not been built yet, it needs a Mac.
+
+## Building
+
+Visual Studio 2026 with "Desktop development with C++", CMake 4.2 or later, Git.
+
+```
+cmake -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release --target Loudnalyzer_VST3
+cmake --build build --config Release --target Loudnalyzer_AAX
+cmake --build build --config Release --target LoudnalyzerTests
+```
+
+The first configure clones JUCE 8.0.4. Plugins land in `build\Loudnalyzer_artefacts\Release\`.
+Copy `VST3\Loudnalyzer.vst3` to `C:\Program Files\Common Files\VST3`, or configure with
+`-DLOUDNALYZER_COPY_AFTER_BUILD=ON`. For a release add `-DLOUDNALYZER_LTO=ON`: smaller and
+faster code, but links take minutes. On macOS use `-G Xcode` and also build `Loudnalyzer_AU`.
+
+`LoudnalyzerTests.exe` runs all checks; `LoudnalyzerTests.exe --snapshot ui.png` draws the window.
+
+How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).
+
+## License
+
+[MIT](LICENSE). JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
+obligations.

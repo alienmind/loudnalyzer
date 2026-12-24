@@ -1,0 +1,107 @@
+cmake_minimum_required(VERSION 3.22)
+
+# macOS: one universal binary for Apple Silicon and Intel. Must be set before project().
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
+
+project(Loudnalyzer VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.4
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(JUCE)
+
+# Off by default: the plugin stays in the build tree until someone installs it on purpose.
+option(LOUDNALYZER_COPY_AFTER_BUILD "Install plugins to the system after building" OFF)
+option(LOUDNALYZER_LTO "Link-time optimisation, slow to build" OFF)
+option(LOUDNALYZER_BUILD_TESTS "Build the LoudnalyzerTests console app" ON)
+
+# AU exists only on macOS. AAX is EXPERIMENTAL: built with the AAX SDK bundled in JUCE 8, never
+# tested in Pro Tools, and not PACE-signed, so it loads only in Pro Tools Developer.
+if(APPLE)
+    set(LOUDNALYZER_FORMATS VST3 AU AAX)
+elseif(WIN32)
+    set(LOUDNALYZER_FORMATS VST3 AAX)
+else()
+    set(LOUDNALYZER_FORMATS VST3)
+endif()
+
+# Hosts find the plugin in saved projects by these codes. Never change them after a release.
+juce_add_plugin(Loudnalyzer
+    COMPANY_NAME "AlienMind"
+    BUNDLE_ID com.alienmind.loudnalyzer
+    PLUGIN_MANUFACTURER_CODE Jlpz
+    PLUGIN_CODE Ldnz
+    FORMATS ${LOUDNALYZER_FORMATS}
+    PRODUCT_NAME "Loudnalyzer"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD ${LOUDNALYZER_COPY_AFTER_BUILD}
+    VST3_CATEGORIES Fx Mastering Analyzer
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    AAX_CATEGORY AAX_ePlugInCategory_Dynamics
+)
+
+target_sources(Loudnalyzer PRIVATE
+    Source/Core/Common.cpp
+    Source/Core/Analyser.cpp
+    Source/Core/Album.cpp
+    Source/Core/Advice.cpp
+    Source/Core/Chain.cpp
+    Source/Ai/Engineer.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+)
+target_include_directories(Loudnalyzer PRIVATE Source)
+
+# The mastering engineer prompt is a text file so it can be edited without touching code.
+juce_add_binary_data(LoudnalyzerPrompt HEADER_NAME PromptData.h NAMESPACE PromptData
+    SOURCES prompts/mastering_engineer.md)
+
+target_compile_definitions(Loudnalyzer PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    LOUDNALYZER_VERSION="${PROJECT_VERSION}"
+)
+
+target_link_libraries(Loudnalyzer
+    PRIVATE
+        LoudnalyzerPrompt
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+# Link-time optimisation makes every link take minutes, so it is for release builds.
+if(LOUDNALYZER_LTO)
+    target_link_libraries(Loudnalyzer PUBLIC juce::juce_recommended_lto_flags)
+endif()
+
+# DPAPI, which encrypts the user's AI key.
+if(WIN32)
+    target_link_libraries(Loudnalyzer PRIVATE crypt32)
+endif()
+
+if(LOUDNALYZER_BUILD_TESTS)
+    # Links the plugin's own shared code, so the tests run the real processor and editor.
+    juce_add_console_app(LoudnalyzerTests PRODUCT_NAME "LoudnalyzerTests")
+    target_sources(LoudnalyzerTests PRIVATE tests/LoudnalyzerTests.cpp)
+    target_include_directories(LoudnalyzerTests PRIVATE Source
+        $<TARGET_PROPERTY:Loudnalyzer,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(LoudnalyzerTests PRIVATE
+        $<TARGET_PROPERTY:Loudnalyzer,COMPILE_DEFINITIONS>)
+    target_link_libraries(LoudnalyzerTests PRIVATE Loudnalyzer)
+endif()

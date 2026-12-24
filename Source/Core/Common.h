@@ -1,0 +1,151 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <limits>
+
+/** Shared by the audio thread, the analysis thread and the UI. */
+namespace norm
+{
+    constexpr int numThirds = 31;       // third-octave bands, 20 Hz to 20 kHz
+    constexpr int numBands = 4;         // multiband compressor
+    constexpr int maxTracks = 64;
+    constexpr double frameSeconds = 0.1;
+    constexpr int framesPerSecond = 10;
+    constexpr float silenceDb = -100.0f;
+
+    inline float powerToDb(double p)   { return p > 1.0e-10 ? (float) (10.0 * std::log10(p)) : silenceDb; }
+    inline double dbToPower(double db) { return std::pow(10.0, db / 10.0); }
+    inline float dbToGain(float db)    { return std::pow(10.0f, db / 20.0f); }
+    inline float gainToDb(float g)     { return g > 1.0e-5f ? 20.0f * std::log10(g) : silenceDb; }
+
+    /** BS.1770: loudness of a K-weighted mean square summed over the channels. */
+    inline float powerToLufs(double p) { return p > 1.0e-10 ? (float) (-0.691 + 10.0 * std::log10(p)) : silenceDb; }
+
+    inline double thirdCentre(int i)    { return 1000.0 * std::pow(2.0, (i - 17) / 3.0); }
+    inline double thirdUpperEdge(int i) { return thirdCentre(i) * std::pow(2.0, 1.0 / 6.0); }
+
+    /** What the user asked for. Read from the parameters by the analysis thread. */
+    struct Settings
+    {
+        float targetLufs = -14.0f;
+        float ceilingDb = -1.0f;        // dBTP
+        bool equalTracks = false;       // lower the target until every track reaches it
+        bool edgeFilters = true;
+        float lowCutHz = 25.0f;
+        float highCutHz = 18000.0f;
+        bool multiband = true;
+        float maxCompressionDb = 2.0f;  // per band
+        float silenceLufs = -60.0f;
+        float minGapSeconds = 1.0f;
+
+        bool operator==(const Settings& o) const
+        {
+            return targetLufs == o.targetLufs && ceilingDb == o.ceilingDb && equalTracks == o.equalTracks
+                && edgeFilters == o.edgeFilters && lowCutHz == o.lowCutHz && highCutHz == o.highCutHz
+                && multiband == o.multiband && maxCompressionDb == o.maxCompressionDb
+                && silenceLufs == o.silenceLufs && minGapSeconds == o.minGapSeconds;
+        }
+        bool operator!=(const Settings& o) const { return ! (*this == o); }
+    };
+
+    struct BandPlan
+    {
+        float thresholdDb = 0.0f;       // mean square of the band, averaged over the channels
+        float ratio = 1.0f;
+    };
+
+    struct TrackPlan
+    {
+        double from = 0.0, to = 0.0;    // seconds on the host timeline; the cuts lie inside the gaps
+        float gainDb = 0.0f;
+        std::array<BandPlan, numBands> bands {};
+    };
+
+    /** Everything the audio thread needs, as plain data so it can cross threads by copy. */
+    struct Plan
+    {
+        int numTracks = 0;
+        std::array<TrackPlan, maxTracks> tracks {};
+        std::array<float, numBands - 1> crossovers { 150.0f, 800.0f, 4500.0f };
+        bool edgeFilters = false, multiband = false;
+        float lowCutHz = 25.0f, highCutHz = 18000.0f;
+        float maxCompressionDb = 2.0f, ceilingDb = -1.0f;
+
+        int trackAt(double seconds) const
+        {
+            for (int i = 0; i < numTracks; ++i)
+                if (seconds >= tracks[(size_t) i].from && seconds < tracks[(size_t) i].to)
+                    return i;
+            return -1;
+        }
+    };
+
+    /** Wait-free hand-over of the newest value from one writer thread to one reader thread. */
+    template <typename T>
+    class TripleBuffer
+    {
+    public:
+        void write(const T& value)
+        {
+            slots[(size_t) back] = value;
+            back = middle.exchange(back | fresh, std::memory_order_acq_rel) & 3;
+        }
+
+        const T& read()
+        {
+            if ((middle.load(std::memory_order_relaxed) & fresh) != 0)
+                front = middle.exchange(front, std::memory_order_acq_rel) & 3;
+            return slots[(size_t) front];
+        }
+
+    private:
+        static constexpr int fresh = 4;
+        std::array<T, 3> slots {};
+        std::atomic<int> middle { 1 };
+        int back = 0, front = 2;
+    };
+
+    /** Transposed direct form II, double precision: low cuts at 192 kHz need it. */
+    struct Biquad
+    {
+        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+
+        struct State { double z1 = 0, z2 = 0; };
+
+        double process(double x, State& s) const
+        {
+            const auto y = b0 * x + s.z1;
+            s.z1 = b1 * x - a1 * y + s.z2;
+            s.z2 = b2 * x - a2 * y;
+            return y;
+        }
+
+        double powerAt(double hz, double sampleRate) const;
+
+        static Biquad lowPass(double hz, double sampleRate, double q = 0.70710678118654752);
+        static Biquad highPass(double hz, double sampleRate, double q = 0.70710678118654752);
+        static Biquad allPass(double hz, double sampleRate, double q = 0.70710678118654752);
+        static Biquad kShelf(double sampleRate);     // BS.1770 stage 1
+        static Biquad kHighPass(double sampleRate);  // BS.1770 stage 2
+    };
+
+    /** Finds peaks between the samples: 4 times oversampling with a 12 tap filter per phase. */
+    class TruePeak
+    {
+    public:
+        static constexpr int delay = 6;   // process(x[n]) looks around x[n - delay]
+
+        TruePeak();
+        void reset() { history.fill(0.0f); pos = 0; }
+        float process(float x);           // absolute peak
+
+    private:
+        static constexpr int taps = 12;
+        std::array<std::array<float, taps>, 4> coefficients {};
+        std::array<float, taps * 2> history {};
+        int pos = 0;
+    };
+}

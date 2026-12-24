@@ -1,0 +1,387 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <algorithm>
+
+using namespace norm;
+
+namespace
+{
+    constexpr int stateVersion = 1;
+
+    /** Tells whether two plans are about the same music. Coarse, so that a reload matches. */
+    juce::String describe(const AlbumPlan& album)
+    {
+        juce::String s;
+        for (const auto& t : album.tracks)
+            s << juce::roundToInt(t.stats.start) << ":" << juce::roundToInt(t.stats.end) << ":" << juce::roundToInt(t.stats.lufs) << ";";
+        return s;
+    }
+
+    std::unique_ptr<juce::AudioParameterFloat> makeFloat(const char* id, const char* name, float from, float to,
+                                                         float step, float initial, const char* unit)
+    {
+        return std::make_unique<juce::AudioParameterFloat>(juce::ParameterID { id, 1 }, name,
+                                                           juce::NormalisableRange<float>(from, to, step), initial,
+                                                           juce::AudioParameterFloatAttributes().withLabel(unit));
+    }
+
+    std::unique_ptr<juce::AudioParameterBool> makeBool(const char* id, const char* name, bool initial)
+    {
+        return std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id, 1 }, name, initial);
+    }
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::createLayout()
+{
+    const Settings d;
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { modeId, 1 }, "Mode",
+                                                            juce::StringArray { "Measure", "Apply" }, 0));
+    layout.add(makeFloat(targetId, "Target loudness", -30.0f, -8.0f, 0.1f, d.targetLufs, "LUFS"));
+    layout.add(makeFloat(ceilingId, "True peak ceiling", -6.0f, 0.0f, 0.1f, d.ceilingDb, "dBTP"));
+    layout.add(makeBool(equalId, "Equal tracks", d.equalTracks));
+    layout.add(makeBool(edgeId, "Low and high cut", d.edgeFilters));
+    layout.add(makeFloat(lowCutId, "Low cut", 10.0f, 80.0f, 1.0f, d.lowCutHz, "Hz"));
+    layout.add(makeFloat(highCutId, "High cut", 10000.0f, 20000.0f, 100.0f, d.highCutHz, "Hz"));
+    layout.add(makeBool(multibandId, "Multiband", d.multiband));
+    layout.add(makeFloat(compressionId, "Max compression", 0.5f, 6.0f, 0.1f, d.maxCompressionDb, "dB"));
+    layout.add(makeFloat(silenceId, "Silence below", -80.0f, -30.0f, 1.0f, d.silenceLufs, "LUFS"));
+    layout.add(makeFloat(gapId, "Shortest gap", 0.2f, 10.0f, 0.1f, d.minGapSeconds, "s"));
+    return layout;
+}
+
+LoudnalyzerProcessor::LoudnalyzerProcessor()
+    : AudioProcessor(BusesProperties()
+                         .withInput("Input", juce::AudioChannelSet::stereo(), true)
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      juce::Thread("Loudnalyzer analysis"),
+      parameters(*this, nullptr, "Loudnalyzer", createLayout())
+{
+    mode = parameters.getRawParameterValue(modeId);
+    startThread(juce::Thread::Priority::low);
+}
+
+LoudnalyzerProcessor::~LoudnalyzerProcessor()
+{
+    engineer.stop();
+    stopThread(5000);
+}
+
+void LoudnalyzerProcessor::run()
+{
+    while (! threadShouldExit())
+    {
+        update();
+        wait(100);
+    }
+}
+
+Settings LoudnalyzerProcessor::readSettings() const
+{
+    const auto get = [this](const char* id) { return parameters.getRawParameterValue(id)->load(); };
+    Settings s;
+    s.targetLufs = get(targetId);
+    s.ceilingDb = get(ceilingId);
+    s.equalTracks = get(equalId) >= 0.5f;
+    s.edgeFilters = get(edgeId) >= 0.5f;
+    s.lowCutHz = get(lowCutId);
+    s.highCutHz = get(highCutId);
+    s.multiband = get(multibandId) >= 0.5f;
+    s.maxCompressionDb = get(compressionId);
+    s.silenceLufs = get(silenceId);
+    s.minGapSeconds = get(gapId);
+    return s;
+}
+
+//==============================================================================
+void LoudnalyzerProcessor::prepareToPlay(double sampleRate, int)
+{
+    analyser.prepare(sampleRate, getMainBusNumInputChannels());
+    chain.prepare(sampleRate, getMainBusNumInputChannels());
+    setLatencySamples(chain.getLatency());
+}
+
+bool LoudnalyzerProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+{
+    const auto& in = layouts.getMainInputChannelSet();
+    return in == layouts.getMainOutputChannelSet()
+        && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
+}
+
+void LoudnalyzerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)         { process(buffer, false); }
+void LoudnalyzerProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
+
+void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypassed)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const auto rate = getSampleRate();
+    juce::int64 position = -1;
+    bool playing = false;
+    if (auto* host = getPlayHead())
+    {
+        if (const auto info = host->getPosition())
+        {
+            playing = info->getIsPlaying();
+            if (const auto samples = info->getTimeInSamples())
+                position = *samples;
+            else if (const auto seconds = info->getTimeInSeconds())
+                position = (juce::int64) std::llround(*seconds * rate);
+        }
+    }
+    const auto seconds = position >= 0 ? (double) position / rate : -1.0;
+    live.playing.store(playing, std::memory_order_relaxed);
+    live.seconds.store(seconds, std::memory_order_relaxed);
+    if (playing)
+        live.hasTimeline.store(position >= 0, std::memory_order_relaxed);
+
+    const auto applying = ! bypassed && mode->load(std::memory_order_relaxed) >= 0.5f;
+    const auto measuring = playing && position >= 0 && ! bypassed;
+    const auto channels = juce::jmin(buffer.getNumChannels(), getTotalNumInputChannels());
+    const auto samples = buffer.getNumSamples();
+    if (channels == 0)
+        return;
+
+    if (! measuring)
+        analyser.interrupt();
+    else if (! applying)
+        analyser.push(buffer.getArrayOfReadPointers(), channels, samples, position, false);
+
+    chain.process(buffer.getArrayOfWritePointers(), channels, samples, seconds, planForAudio.read(), applying);
+
+    if (measuring && applying)
+        analyser.push(buffer.getArrayOfReadPointers(), channels, samples, position - chain.getLatency(), true);
+}
+
+//==============================================================================
+void LoudnalyzerProcessor::update(bool force)
+{
+    const juce::ScopedLock sl(albumLock);
+
+    Frame f;
+    while (analyser.pop(f))
+    {
+        (f.ofOutput ? output : input).add(f);
+        changed = true;
+
+        recent[(size_t) (recentCount++ % 30)] = f;
+        const auto average = [this](int n)
+        {
+            double sum = 0.0;
+            for (int i = 1; i <= n; ++i)
+                sum += recent[(size_t) ((recentCount - i) % 30)].kPower;
+            return powerToLufs(sum / n);
+        };
+        if (recentCount >= 4)
+            live.momentary = average(4);
+        if (recentCount >= 30)
+            live.shortTerm = average(30);
+        live.peakDb = gainToDb(f.peak);
+        const auto scale = std::sqrt((double) f.ll * f.rr);
+        live.correlation = scale > 1.0e-12 ? (float) (f.lr / scale) : 0.0f;
+    }
+
+    // New measurements arrive all the time while playing: planning twice a second is enough.
+    // A changed setting must be heard at once.
+    const auto newSettings = readSettings();
+    const auto now = juce::Time::getMillisecondCounter();
+    if (! force && newSettings == settings && (! changed || now - lastPlanTime < 500))
+        return;
+    settings = newSettings;
+    changed = false;
+    lastPlanTime = now;
+
+    auto next = std::make_shared<AlbumView>();
+    next->album = makePlan(input.findTracks(settings, joins), settings, trims);
+    planForAudio.write(next->album.plan);
+
+    for (const auto& t : next->album.tracks)
+    {
+        auto result = t.stats;
+        output.measure(result);
+        next->results.push_back(std::move(result));
+    }
+    next->joins = joins;
+    if (notes.tracks.size() == next->album.tracks.size())
+    {
+        next->notes = notes;
+        next->notesAreOld = notesAlbum != describe(next->album);
+    }
+    next->loudness.reserve(input.getFrames().size());
+    for (const auto& frame : input.getFrames())
+        next->loudness.push_back(frame.valid ? powerToLufs(frame.kPower) : silenceDb);
+
+    const juce::ScopedLock vl(viewLock);
+    view = std::move(next);
+}
+
+std::shared_ptr<const AlbumView> LoudnalyzerProcessor::getView() const
+{
+    const juce::ScopedLock vl(viewLock);
+    return view;
+}
+
+void LoudnalyzerProcessor::clearAlbum()
+{
+    const juce::ScopedLock sl(albumLock);
+    Frame f;
+    while (analyser.pop(f)) {}
+    input.clear();
+    output.clear();
+    joins.clear();
+    trims.clear();
+    notes = {};
+    notesReply = notesAlbum = aiError = {};
+    update(true);
+}
+
+void LoudnalyzerProcessor::setTrim(const TrackStats& t, float db)
+{
+    const juce::ScopedLock sl(albumLock);
+    trims.erase(std::remove_if(trims.begin(), trims.end(),
+                               [&t](const Trim& x) { return x.time >= t.cutBefore && x.time < t.cutAfter; }), trims.end());
+    if (db != 0.0f)
+        trims.push_back({ 0.5 * (t.start + t.end), db });
+    update(true);
+}
+
+void LoudnalyzerProcessor::joinWithNext(const TrackStats& t)
+{
+    const juce::ScopedLock sl(albumLock);
+    joins.push_back(t.cutAfter);
+    update(true);
+}
+
+void LoudnalyzerProcessor::splitAgain(const TrackStats& t)
+{
+    const juce::ScopedLock sl(albumLock);
+    joins.erase(std::remove_if(joins.begin(), joins.end(), [&t](double x) { return x > t.start && x < t.end; }), joins.end());
+    update(true);
+}
+
+juce::String LoudnalyzerProcessor::getAiError() const
+{
+    const juce::ScopedLock sl(albumLock);
+    return aiError;
+}
+
+void LoudnalyzerProcessor::askEngineer()
+{
+    const auto v = getView();
+    const auto numTracks = (int) v->album.tracks.size();
+    if (asking || numTracks == 0)
+        return;
+    const auto account = ai::AccountStore().load();
+    const auto setError = [this](const juce::String& e) { const juce::ScopedLock sl(albumLock); aiError = e; };
+    if (account.model.isEmpty())
+    {
+        setError("Choose a model in AI settings");
+        return;
+    }
+
+    setError({});
+    asking = true;
+    engineer.ask(account, ai::systemPrompt(), ai::makeFacts(v->album, readSettings()),
+                 [this, numTracks, about = describe(v->album)](const juce::String& reply, const juce::String& error)
+    {
+        const juce::ScopedLock sl(albumLock);
+        aiError = error;
+        if (error.isEmpty())
+        {
+            if (ai::parseNotes(reply, numTracks, notes))
+            {
+                notesReply = reply;
+                notesAlbum = about;
+            }
+            else
+            {
+                aiError = "The model did not answer in the expected form. Try again, or use a larger model";
+            }
+        }
+        update(true);
+        asking = false;
+    });
+}
+
+juce::String LoudnalyzerProcessor::getReport() const
+{
+    const auto v = getView();
+    juce::String text = "Track\tStart\tEnd\tLUFS\tLRA\tTrue peak dBTP\tGain dB\tExpected LUFS\tResult LUFS\tResult dBTP\tRecommendations\n";
+    for (size_t i = 0; i < v->album.tracks.size(); ++i)
+    {
+        const auto& p = v->album.tracks[i];
+        const auto& r = v->results[i];
+        const auto played = r.lufs > silenceDb;
+        text << (int) i + 1 << "\t" << formatTime(p.stats.start) << "\t" << formatTime(p.stats.end)
+             << "\t" << juce::String(p.stats.lufs, 1) << "\t" << juce::String(p.stats.range, 1)
+             << "\t" << juce::String(p.stats.truePeakDb, 1)
+             << "\t" << (p.gainDb >= 0.0f ? "+" : "") << juce::String(p.gainDb, 1)
+             << "\t" << juce::String(p.expectedLufs, 1)
+             << "\t" << (played ? juce::String(r.lufs, 1) : juce::String())
+             << "\t" << (played ? juce::String(r.truePeakDb, 1) : juce::String())
+             << "\t";
+        const auto fromAi = i < v->notes.tracks.size() && ! v->notes.tracks[i].empty();
+        juce::StringArray items;
+        for (const auto& a : fromAi ? v->notes.tracks[i] : p.advice)
+            items.add(a.action + " (" + a.why + ")");
+        text << items.joinIntoString(" | ").replaceCharacters("\t\n", "  ") << "\n";
+    }
+    return text;
+}
+
+//==============================================================================
+void LoudnalyzerProcessor::getStateInformation(juce::MemoryBlock& dest)
+{
+    const juce::ScopedLock sl(albumLock);
+    juce::MemoryOutputStream out(dest, false);
+    out.writeInt(stateVersion);
+    parameters.copyState().writeToStream(out);
+    out.writeInt((int) joins.size());
+    for (auto j : joins)
+        out.writeDouble(j);
+    out.writeInt((int) trims.size());
+    for (const auto& t : trims)
+    {
+        out.writeDouble(t.time);
+        out.writeFloat(t.db);
+    }
+    out.writeString(notesReply);
+    out.writeString(notesAlbum);
+    juce::GZIPCompressorOutputStream zip(out);
+    input.save(zip);
+    output.save(zip);
+}
+
+void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
+{
+    juce::MemoryInputStream in(data, (size_t) juce::jmax(0, size), false);
+    if (in.readInt() != stateVersion)
+        return;
+    const auto tree = juce::ValueTree::readFromStream(in);
+    if (! tree.hasType(parameters.state.getType()))
+        return;
+    parameters.replaceState(tree);
+
+    const juce::ScopedLock sl(albumLock);
+    joins.clear();
+    trims.clear();
+    for (auto n = in.readInt(); n > 0 && ! in.isExhausted(); --n)
+        joins.push_back(in.readDouble());
+    for (auto n = in.readInt(); n > 0 && ! in.isExhausted(); --n)
+    {
+        const auto time = in.readDouble();
+        trims.push_back({ time, in.readFloat() });
+    }
+    notesReply = in.readString();
+    notesAlbum = in.readString();
+    notes = {};
+    ai::parseNotes(notesReply, juce::StringArray::fromTokens(notesAlbum, ";", {}).size() - 1, notes);
+    juce::GZIPDecompressorInputStream zip(in);
+    if (! input.load(zip) || ! output.load(zip))
+        output.clear();
+    update(true);
+}
+
+juce::AudioProcessorEditor* LoudnalyzerProcessor::createEditor() { return new LoudnalyzerEditor(*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new LoudnalyzerProcessor(); }

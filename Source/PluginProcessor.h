@@ -1,0 +1,126 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <memory>
+#include "Ai/Engineer.h"
+#include "Core/Album.h"
+#include "Core/Analyser.h"
+#include "Core/Chain.h"
+
+/** What the editor draws. Made on the analysis thread and never changed afterwards. */
+struct AlbumView
+{
+    norm::AlbumPlan album;
+    std::vector<norm::TrackStats> results;   // same order as album.tracks; -100 LUFS: not played yet
+    std::vector<float> loudness;             // LUFS of each 100 ms, -100 where silent or not measured
+    std::vector<double> joins;
+    ai::Notes notes;                         // empty, or one entry per track
+    bool notesAreOld = false;                // the album was measured again since
+};
+
+class LoudnalyzerProcessor : public juce::AudioProcessor,
+                             private juce::Thread
+{
+public:
+    LoudnalyzerProcessor();
+    ~LoudnalyzerProcessor() override;
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported(const BusesLayout&) const override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    void getStateInformation(juce::MemoryBlock&) override;
+    void setStateInformation(const void*, int) override;
+
+    // Any thread except the audio thread.
+    std::shared_ptr<const AlbumView> getView() const;
+    void clearAlbum();
+    void setTrim(const norm::TrackStats&, float db);
+    void joinWithNext(const norm::TrackStats&);
+    void splitAgain(const norm::TrackStats&);
+    juce::String getReport() const;
+
+    /** Message thread. Sends the measurements to the user's AI service. The answer ends up in the
+        view, an error in getAiError(). */
+    void askEngineer();
+    bool isAskingEngineer() const { return asking.load(); }
+    juce::String getAiError() const;
+
+    /** Takes in the queued measurements and plans again when something changed. The analysis
+        thread does this 10 times a second. */
+    void update(bool force = false);
+
+    /** For the meters, written 10 times a second. */
+    struct Live
+    {
+        std::atomic<float> momentary { norm::silenceDb }, shortTerm { norm::silenceDb }, peakDb { norm::silenceDb }, correlation { 0.0f };
+        std::atomic<double> seconds { -1.0 };
+        std::atomic<bool> playing { false }, hasTimeline { true };
+    };
+    Live live;
+    norm::Chain chain;
+    int getLostFrames() const { return analyser.getLostFrames(); }
+
+    juce::AudioProcessorValueTreeState parameters;
+
+    static constexpr const char* modeId = "mode";
+    static constexpr const char* targetId = "target";
+    static constexpr const char* ceilingId = "ceiling";
+    static constexpr const char* equalId = "equalTracks";
+    static constexpr const char* edgeId = "edgeFilters";
+    static constexpr const char* lowCutId = "lowCut";
+    static constexpr const char* highCutId = "highCut";
+    static constexpr const char* multibandId = "multiband";
+    static constexpr const char* compressionId = "maxCompression";
+    static constexpr const char* silenceId = "silence";
+    static constexpr const char* gapId = "minGap";
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void run() override;
+    norm::Settings readSettings() const;
+    void process(juce::AudioBuffer<float>&, bool bypassed);
+
+    // Audio thread, and hand-over to and from it.
+    norm::Analyser analyser;
+    norm::TripleBuffer<norm::Plan> planForAudio;
+    std::atomic<float>* mode = nullptr;
+
+    // The album. Never locked by the audio thread.
+    mutable juce::CriticalSection albumLock;
+    norm::AlbumMap input, output;
+    std::vector<double> joins;
+    std::vector<norm::Trim> trims;
+    norm::Settings settings;
+    bool changed = true;
+    juce::uint32 lastPlanTime = 0;
+    std::array<norm::Frame, 30> recent {};
+    int recentCount = 0;
+
+    ai::Notes notes;
+    juce::String notesReply, notesAlbum;   // as answered, and the album it was about
+    juce::String aiError;
+    std::atomic<bool> asking { false };
+
+    mutable juce::CriticalSection viewLock;
+    std::shared_ptr<const AlbumView> view = std::make_shared<AlbumView>();
+
+    ai::Client engineer;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LoudnalyzerProcessor)
+};
