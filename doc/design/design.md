@@ -94,3 +94,13 @@ embed them in a plugin.
 | File | Made from | Used by |
 |---|---|---|
 | `doc/logo.jpg` (1600x900) | The main logo | `README.md`, `doc/ABOUT.md`, the card on www.alienmind.eu |
+| `Source/Theme.cpp` | `E_vectors_svg/loudnalyzer-lockup.svg`, `loudnalyzer-icon.svg`, `fonts/` | The plugin window. JUCE draws the SVG without the glow |
+
+## In the plugin window
+
+`Source/Theme.h` is the only place with colours, fonts and controls.
+
+- Cyan is the sound, amber is what Loudnalyzer changes or wants changed, red only means too loud.
+- The album view uses the bars and the shared target line of the logo, the selected song its brackets.
+- `fonts/` holds Inter in three weights: Latin characters only, digits of equal width, under the
+  SIL Open Font License (`fonts/OFL.txt`). Rubik is only in the wordmark, as paths. DM Sans is not used.

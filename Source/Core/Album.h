@@ -73,6 +73,7 @@ namespace norm
         std::array<float, numBands> bandDb {};         // level against loudness
         std::array<float, numBands> againstAlbumDb {}; // the same, minus the album's median
         std::array<float, numBands> reductionDb {};    // average compression, 0 or below
+        float glueDb = 0.0f;                           // the same for the glue compressor
         std::vector<Advice> advice;                    // most important first, never empty
     };
 
@@ -83,10 +84,8 @@ namespace norm
         std::array<float, numThirds> spectrumDb {};    // album average, loudness removed
         float commonLufs = 0.0f;   // loudest target that every track reaches under the ceiling
         float usedTarget = 0.0f;
+        float maxGainDb = 0.0f;    // no track is raised by more, see Settings
     };
-
-    /** Largest gain ever proposed: beyond this the mix needs attention, not a plugin. */
-    constexpr float maxCorrectionDb = 12.0f;
 
     struct Trim { double time; float db; };
 

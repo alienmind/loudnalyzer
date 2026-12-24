@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <tuple>
 
 /** Shared by the audio thread, the analysis thread and the UI. */
 namespace norm
@@ -37,17 +38,34 @@ namespace norm
         float lowCutHz = 25.0f;
         float highCutHz = 18000.0f;
         bool multiband = true;
-        float maxCompressionDb = 2.0f;  // per band
+        float maxCompressionDb = 2.0f;  // per band, glue included
+        bool glue = false;              // one more slow compressor over all bands together
         float silenceLufs = -60.0f;
         float minGapSeconds = 1.0f;
 
-        bool operator==(const Settings& o) const
+        // The Advanced panel. Names and ranges: Source/Advanced.h
+        float bandToleranceDb = 1.0f;     // a band stands out when it is this much over the album
+        float bandSharePercent = 50.0f;   // how much of that is taken back
+        float bandOverRatio = 2.0f;       // for a band that stands out
+        float bandPeakRatio = 1.5f;       // for the others
+        float bandLoudPercent = 5.0f;     // and the part of the song they work on
+        float bandAttackMs = 30.0f, bandReleaseMs = 250.0f;
+        float glueRatio = 2.0f;
+        float gluePercent = 50.0f;        // the part of the song over the threshold
+        float glueMs = 300.0f;
+        float glueLowCutHz = 100.0f;      // the glue compressor does not listen to the bass below this
+        float maxGainDb = 12.0f;          // beyond this the mix needs attention, not a plugin
+        float limiterReleaseMs = 100.0f;
+        float splitSilenceSeconds = 0.1f;
+
+        auto all() const
         {
-            return targetLufs == o.targetLufs && ceilingDb == o.ceilingDb && equalTracks == o.equalTracks
-                && edgeFilters == o.edgeFilters && lowCutHz == o.lowCutHz && highCutHz == o.highCutHz
-                && multiband == o.multiband && maxCompressionDb == o.maxCompressionDb
-                && silenceLufs == o.silenceLufs && minGapSeconds == o.minGapSeconds;
+            return std::tie(targetLufs, ceilingDb, equalTracks, edgeFilters, lowCutHz, highCutHz, multiband, maxCompressionDb, glue,
+                            silenceLufs, minGapSeconds, bandToleranceDb, bandSharePercent, bandOverRatio, bandPeakRatio, bandLoudPercent,
+                            bandAttackMs, bandReleaseMs, glueRatio, gluePercent, glueMs, glueLowCutHz, maxGainDb, limiterReleaseMs,
+                            splitSilenceSeconds);
         }
+        bool operator==(const Settings& o) const { return all() == o.all(); }
         bool operator!=(const Settings& o) const { return ! (*this == o); }
     };
 
@@ -62,6 +80,7 @@ namespace norm
         double from = 0.0, to = 0.0;    // seconds on the host timeline; the cuts lie inside the gaps
         float gainDb = 0.0f;
         std::array<BandPlan, numBands> bands {};
+        float glueThresholdDb = 0.0f;   // before the gain, like those of the bands
     };
 
     /** Everything the audio thread needs, as plain data so it can cross threads by copy. */
@@ -70,9 +89,11 @@ namespace norm
         int numTracks = 0;
         std::array<TrackPlan, maxTracks> tracks {};
         std::array<float, numBands - 1> crossovers { 150.0f, 800.0f, 4500.0f };
-        bool edgeFilters = false, multiband = false;
+        bool edgeFilters = false, multiband = false, glue = false;
         float lowCutHz = 25.0f, highCutHz = 18000.0f;
         float maxCompressionDb = 2.0f, ceilingDb = -1.0f;
+        float bandAttackMs = 30.0f, bandReleaseMs = 250.0f, limiterReleaseMs = 100.0f;
+        float glueRatio = 2.0f, glueMs = 300.0f, glueLowCutHz = 100.0f;
 
         int trackAt(double seconds) const
         {

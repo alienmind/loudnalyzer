@@ -1,15 +1,12 @@
 #include "HelpPanel.h"
+#include "Theme.h"
 #include "HelpData.h"
+
+using namespace ui;
 
 namespace
 {
-    const juce::Colour background { 0xff0b0e14 }, card { 0xff141924 }, lineColour { 0xff262d3b };
-    const juce::Colour text { 0xffe6eaf2 }, dim { 0xff8a94a8 }, cyan { 0xff5fd4e6 };
-
-    juce::Font uiFont(float size, bool bold = false)
-    {
-        return juce::Font(juce::FontOptions(size, bold ? juce::Font::bold : juce::Font::plain));
-    }
+    juce::Font uiFont(float size, bool bold = false) { return font(size, bold ? Weight::semiBold : Weight::regular); }
 
     struct Page { const char* title; const char* picture; const char* words; };
     constexpr Page pages[] = {
@@ -32,11 +29,11 @@ namespace
         { "Export one song from Ableton Live", "export_png",
           "Select the song on the timeline, then File > Export Audio/Video (Ctrl+Shift+R, on a Mac Cmd+Shift+R).\n\n"
           "Rendered Track: Main.   Normalize: Off, or Live changes the level again.\n"
-          "Export, and repeat for each song. The Result columns show the loudness that came out." },
+          "Export, and repeat for each song. Or export the whole album at once and use 3 Split into songs." },
         { "Export all songs in one go", "all_png",
           "This works when each song is on its own Live track. Select the whole album on the timeline and open Export Audio/Video.\n\n"
           "Rendered Track: All Individual Tracks.   Include Return and Main Effects: On, or the files skip Loudnalyzer.   Normalize: Off.\n"
-          "Every file is as long as the selection, so cut the silence around each song afterwards. Keep 2 Correct the sound on. "
+          "Every file is as long as the selection: drop them all on 3 Split into songs to cut the silence. Keep 2 Correct the sound on. "
           "The Result columns can be wrong after this kind of export. Compare one file with a normal export first." },
         { "Other DAWs", nullptr,
           "The steps are the same everywhere: plugin last on the master, 1 Listen, 2 Correct the sound, then export the master with any "
@@ -67,7 +64,7 @@ HelpPanel::HelpPanel()
     for (const auto& m : manuals)
     {
         auto& link = links.emplace_back(std::make_unique<juce::HyperlinkButton>(m.name, juce::URL(m.url)));
-        link->setFont(uiFont(15.0f), false, juce::Justification::centredLeft);
+        link->setFont(uiFont(13.5f), false, juce::Justification::centredLeft);
         link->setColour(juce::HyperlinkButton::textColourId, cyan);
         addChildComponent(*link);
     }
@@ -103,21 +100,12 @@ juce::Rectangle<int> HelpPanel::getCard() const
 
 void HelpPanel::paint(juce::Graphics& g)
 {
-    g.fillAll(background.withAlpha(0.92f));
-    auto area = getCard();
-    g.setColour(card);
-    g.fillRoundedRectangle(area.toFloat(), 6.0f);
-    g.setColour(lineColour);
-    g.drawRoundedRectangle(area.toFloat(), 6.0f, 1.0f);
+    auto area = drawDialog(g, getLocalBounds(), getCard(), pages[page].title).withTrimmedBottom(40);
+    const auto header = getCard().reduced(24, 18).removeFromTop(28);
 
-    area = area.reduced(20, 14).withTrimmedBottom(40);
-    auto header = area.removeFromTop(30);
     g.setColour(dim);
     g.setFont(uiFont(13.0f));
     g.drawText(juce::String(page + 1) + " of " + juce::String(getNumPages()), header, juce::Justification::centredRight);
-    g.setColour(text);
-    g.setFont(uiFont(20.0f, true));
-    g.drawText(pages[page].title, header, juce::Justification::centredLeft);
     area.removeFromTop(8);
 
     if (picture.isValid())
@@ -132,14 +120,14 @@ void HelpPanel::paint(juce::Graphics& g)
         area.removeFromTop(10);
     }
     juce::AttributedString words;
-    words.append(pages[page].words, uiFont(15.0f), text);
+    words.append(pages[page].words, uiFont(13.5f), text);
     words.setJustification(juce::Justification::topLeft);
     words.draw(g, area.toFloat());
 }
 
 void HelpPanel::resized()
 {
-    auto area = getCard().reduced(20, 14);
+    auto area = getCard().reduced(24, 18);
     auto buttons = area.removeFromBottom(30);
     closeButton.setBounds(buttons.removeFromLeft(100));
     nextButton.setBounds(buttons.removeFromRight(100));

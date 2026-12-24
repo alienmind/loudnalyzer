@@ -58,6 +58,7 @@ public:
     void joinWithNext(const norm::TrackStats&);
     void splitAgain(const norm::TrackStats&);
     juce::String getReport() const;
+    norm::Settings readSettings() const;
 
     /** Message thread. Sets target and ceiling to those of norm::profiles[index]. */
     void setProfile(int index);
@@ -98,13 +99,13 @@ public:
     static constexpr const char* highCutId = "highCut";
     static constexpr const char* multibandId = "multiband";
     static constexpr const char* compressionId = "maxCompression";
+    static constexpr const char* glueId = "glue";
     static constexpr const char* silenceId = "silence";
     static constexpr const char* gapId = "minGap";
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void run() override;
-    norm::Settings readSettings() const;
     void process(juce::AudioBuffer<float>&, bool bypassed);
 
     // Audio thread, and hand-over to and from it.

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Advanced.h"
 #include "PluginEditor.h"
 #include <algorithm>
 
@@ -48,6 +49,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::create
     layout.add(makeFloat(compressionId, "Max compression", 0.5f, 6.0f, 0.1f, d.maxCompressionDb, "dB"));
     layout.add(makeFloat(silenceId, "Silence below", -80.0f, -30.0f, 1.0f, d.silenceLufs, "LUFS"));
     layout.add(makeFloat(gapId, "Shortest gap", 0.2f, 10.0f, 0.1f, d.minGapSeconds, "s"));
+    layout.add(makeBool(glueId, "Glue", d.glue));
+    for (const auto& a : advancedParameters)
+    {
+        juce::NormalisableRange<float> range(a.from, a.to, a.step);
+        // Times and frequencies need the fine steps at the low end.
+        if (const juce::String unit = a.unit; unit == "ms" || unit == "Hz")
+            range.setSkewForCentre(std::sqrt(a.from * a.to));
+        layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID { a.id, 1 }, juce::String(a.group) + ": " + a.name, range,
+                                                               d.*a.value, juce::AudioParameterFloatAttributes().withLabel(a.unit)));
+    }
     return layout;
 }
 
@@ -89,8 +100,11 @@ Settings LoudnalyzerProcessor::readSettings() const
     s.highCutHz = get(highCutId);
     s.multiband = get(multibandId) >= 0.5f;
     s.maxCompressionDb = get(compressionId);
+    s.glue = get(glueId) >= 0.5f;
     s.silenceLufs = get(silenceId);
     s.minGapSeconds = get(gapId);
+    for (const auto& a : advancedParameters)
+        s.*a.value = get(a.id);
     return s;
 }
 

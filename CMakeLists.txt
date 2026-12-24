@@ -58,11 +58,15 @@ target_sources(Loudnalyzer PRIVATE
     Source/Core/Album.cpp
     Source/Core/Advice.cpp
     Source/Core/Chain.cpp
+    Source/Core/Splitter.cpp
     Source/Ai/Engineer.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/Theme.cpp
     Source/Panels.cpp
     Source/HelpPanel.cpp
+    Source/SplitPanel.cpp
+    Source/AdvancedPanel.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 
@@ -73,6 +77,14 @@ juce_add_binary_data(LoudnalyzerPrompt HEADER_NAME PromptData.h NAMESPACE Prompt
 # Pictures for the ? button. A page without its picture shows only the text.
 file(GLOB HELP_PICTURES CONFIGURE_DEPENDS doc/help/*.png)
 juce_add_binary_data(LoudnalyzerHelp HEADER_NAME HelpData.h NAMESPACE HelpData SOURCES ${HELP_PICTURES})
+
+# Fonts and logo, as delivered by the designer.
+juce_add_binary_data(LoudnalyzerLook HEADER_NAME LookData.h NAMESPACE LookData SOURCES
+    doc/design/fonts/Inter-Regular.ttf
+    doc/design/fonts/Inter-SemiBold.ttf
+    doc/design/fonts/Inter-Bold.ttf
+    doc/design/E_vectors_svg/loudnalyzer-lockup.svg
+    doc/design/E_vectors_svg/loudnalyzer-icon.svg)
 
 target_compile_definitions(Loudnalyzer PUBLIC
     JUCE_WEB_BROWSER=0
@@ -85,6 +97,7 @@ target_link_libraries(Loudnalyzer
     PRIVATE
         LoudnalyzerPrompt
         LoudnalyzerHelp
+        LoudnalyzerLook
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

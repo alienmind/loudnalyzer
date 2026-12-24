@@ -1,13 +1,12 @@
 #include "Panels.h"
+#include "Theme.h"
 
 using namespace norm;
+using namespace ui;
 
 namespace
 {
-    const juce::Colour panel { 0xff141924 }, lineColour { 0xff262d3b }, text { 0xffe6eaf2 }, dim { 0xff8a94a8 };
-    const juce::Colour cyan { 0xff5fd4e6 }, amber { 0xffffb454 }, red { 0xffe5484d }, green { 0xff5bd68a };
-
-    juce::Font uiFont(float size) { return juce::Font(juce::FontOptions(size)); }
+    juce::Font uiFont(float size) { return ui::font(size); }
 
     const Proposal* trackOf(const std::shared_ptr<const AlbumView>& view, int selected)
     {
@@ -17,15 +16,14 @@ namespace
 
     juce::Rectangle<float> drawFrame(juce::Graphics& g, juce::Rectangle<float> bounds, const juce::String& title, const juce::String& right)
     {
-        g.setColour(panel);
-        g.fillRoundedRectangle(bounds, 4.0f);
-        const auto header = bounds.reduced(8.0f, 4.0f).removeFromTop(16.0f);
+        drawCard(g, bounds);
+        const auto header = bounds.reduced(12.0f, 7.0f).removeFromTop(16.0f);
         g.setFont(uiFont(11.0f));
         g.setColour(dim);
         g.drawText(title, header, juce::Justification::centredLeft);
         g.setColour(cyan);
         g.drawText(right, header, juce::Justification::centredRight);
-        return bounds.withTrimmedTop(22.0f);
+        return bounds.withTrimmedTop(28.0f).withTrimmedBottom(4.0f);
     }
 
     /** Minutes and seconds from the start of the track. */
@@ -99,7 +97,9 @@ void StereoPanel::update(Scope& scope, float newCorrelation)
 
 void StereoPanel::paint(juce::Graphics& g)
 {
-    auto area = drawFrame(g, getLocalBounds().toFloat(), "Levels and stereo field, now", {}).reduced(8.0f, 0.0f).withTrimmedBottom(6.0f);
+    auto area = drawFrame(g, getLocalBounds().toFloat(), {}, {}).reduced(12.0f, 0.0f).withTrimmedBottom(6.0f);
+
+    drawTitle(g, "Levels and stereo field", getLocalBounds().toFloat().reduced(12.0f, 0.0f).withTrimmedTop(8.0f).withHeight(18.0f));
 
     // Levels.
     auto levels = area.removeFromLeft(58.0f);
@@ -109,20 +109,21 @@ void StereoPanel::paint(juce::Graphics& g)
     for (int side = 0; side < 2; ++side)
     {
         const auto s = (size_t) side;
-        const juce::Rectangle<float> bar(levels.getX() + (float) side * 30.0f, levels.getY(), 26.0f, levels.getHeight());
-        g.setColour(lineColour);
-        g.fillRect(bar);
-        g.setColour(dim.withAlpha(0.5f));
-        g.fillRect(bar.withTop(yOf(peakDb[s])));
-        g.setColour(cyan.withAlpha(0.8f));
-        g.fillRect(bar.withTop(yOf(rmsDb[s])));
+        const juce::Rectangle<float> cell(levels.getX() + (float) side * 30.0f, levels.getY(), 26.0f, levels.getHeight());
+        const auto bar = cell.reduced(7.0f, 0.0f);
+        g.setColour(well);
+        g.fillRoundedRectangle(bar, 3.0f);
+        g.setColour(cyan.withAlpha(0.3f));
+        g.fillRoundedRectangle(bar.withTop(yOf(peakDb[s])), 3.0f);
+        g.setColour(cyan);
+        g.fillRoundedRectangle(bar.withTop(yOf(rmsDb[s])), 3.0f);
         g.setColour(heldDb[s] > -0.1f ? red : text);
         if (heldDb[s] > -60.0f)
             g.fillRect(bar.withY(yOf(heldDb[s])).withHeight(1.5f));
         g.setFont(uiFont(10.0f));
-        g.drawText(heldDb[s] > -60.0f ? juce::String(heldDb[s], 1) : juce::String("-"), bar.withY(numbers.getY()).withHeight(14.0f).expanded(2.0f, 0.0f), juce::Justification::centred, false);
+        g.drawText(heldDb[s] > -60.0f ? juce::String(heldDb[s], 1) : juce::String("-"), cell.withY(numbers.getY()).withHeight(14.0f).expanded(2.0f, 0.0f), juce::Justification::centred, false);
         g.setColour(dim);
-        g.drawText(side == 0 ? "L" : "R", bar.withY(names.getY()).withHeight(14.0f), juce::Justification::centred);
+        g.drawText(side == 0 ? "L" : "R", cell.withY(names.getY()).withHeight(14.0f), juce::Justification::centred);
     }
 
     // Correlation.
@@ -133,7 +134,7 @@ void StereoPanel::paint(juce::Graphics& g)
     g.fillRect(bar);
     const auto middle = bar.getCentreY();
     const auto end = middle - correlation * bar.getHeight() * 0.5f;
-    g.setColour(correlation < -0.05f ? red : green);
+    g.setColour(correlation < -0.05f ? amber : cyan);
     g.fillRect(bar.withTop(juce::jmin(middle, end)).withBottom(juce::jmax(middle, end) + 1.0f));
     g.setColour(dim);
     g.setFont(uiFont(10.0f));
@@ -176,7 +177,7 @@ void StereoPanel::paint(juce::Graphics& g)
     const juce::Rectangle<float> labels(centre.x - radius, floorY + 2.0f, radius * 2.0f, 12.0f);
     g.drawText("L", labels, juce::Justification::centredLeft);
     g.drawText("R", labels, juce::Justification::centredRight);
-    g.setColour(std::abs(balanceDb) > 1.5f ? amber : green);
+    g.setColour(std::abs(balanceDb) > 1.5f ? amber : cyan);
     g.fillRect(centre.x - juce::jlimit(-1.0f, 1.0f, balanceDb / 6.0f) * radius * 0.9f - 2.0f, floorY + 3.0f, 4.0f, 6.0f);
 }
 
@@ -218,7 +219,7 @@ void SpectrogramPanel::update(std::shared_ptr<const AlbumView> v, int track, dou
 void SpectrogramPanel::paint(juce::Graphics& g)
 {
     const auto* t = trackOf(view, selected);
-    auto area = drawFrame(g, getLocalBounds().toFloat(), "Spectrogram", t != nullptr ? "track " + juce::String(selected + 1) : juce::String());
+    auto area = drawFrame(g, getLocalBounds().toFloat(), "Spectrogram", t != nullptr ? "Track " + juce::String(selected + 1) : juce::String());
     if (t == nullptr || image.isNull())
         return;
     area = area.withTrimmedBottom(16.0f).withTrimmedLeft(30.0f).withTrimmedRight(8.0f);
@@ -248,7 +249,7 @@ void HistoryPanel::paint(juce::Graphics& g)
 {
     const auto* p = trackOf(view, selected);
     auto area = drawFrame(g, getLocalBounds().toFloat(), "Loudness, correlation below",
-                          p != nullptr ? "track " + juce::String(selected + 1) : juce::String());
+                          p != nullptr ? "Track " + juce::String(selected + 1) : juce::String());
     if (p == nullptr)
         return;
     const auto& t = p->stats;
@@ -284,17 +285,17 @@ void HistoryPanel::paint(juce::Graphics& g)
         g.strokePath(path, juce::PathStrokeType(thickness));
     };
     draw(4, dim.withAlpha(0.6f), 1.0f);
-    draw(30, text, 1.5f);
-    g.setColour(red);
+    draw(30, cyan, 1.8f);
+    g.setColour(cyan.withAlpha(0.45f));
     g.fillRect(area.getX(), yOf(t.lufs), area.getWidth(), 1.0f);
     const float dashes[] = { 4.0f, 4.0f };
-    g.setColour(cyan.withAlpha(0.7f));
+    g.setColour(text);
     g.drawDashedLine({ area.getX(), yOf(view->album.usedTarget), area.getRight(), yOf(view->album.usedTarget) }, dashes, 2);
 
     // The places the first recommendation is about.
     if (p->limitedByPeak)
     {
-        const auto allowed = view->album.plan.ceilingDb - juce::jmin(p->wantedGainDb, maxCorrectionDb);
+        const auto allowed = view->album.plan.ceilingDb - juce::jmin(p->wantedGainDb, view->album.maxGainDb);
         g.setColour(amber);
         for (const auto& m : t.peakBySecond)
             if (m.db > allowed + 0.05f)
@@ -311,7 +312,7 @@ void HistoryPanel::paint(juce::Graphics& g)
         for (auto i = (size_t) at; i < juce::jmin((size_t) (at + perPixel) + 1, (size_t) last); ++i)
             lowest = juce::jmin(lowest, view->correlation[i]);
         const auto y = middle - lowest * phase.getHeight() * 0.45f;
-        g.setColour(lowest < -0.05f ? red : green.withAlpha(0.7f));
+        g.setColour(lowest < -0.05f ? amber : cyan.withAlpha(0.6f));
         g.fillRect(xOf(at), juce::jmin(middle, y), 1.0f, juce::jmax(1.0f, std::abs(y - middle)));
     }
     drawPlayHead(g, area.getUnion(phase), t, seconds);

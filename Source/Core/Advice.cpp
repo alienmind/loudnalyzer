@@ -21,7 +21,7 @@ namespace norm
 
             // Every place that would go over the ceiling with the gain the target asks for. Places
             // closer than 3 s are one event for whoever has to fix them.
-            const auto wanted = juce::jmin(p.wantedGainDb, maxCorrectionDb);
+            const auto wanted = juce::jmin(p.wantedGainDb, s.maxGainDb);
             const auto allowed = s.ceilingDb - wanted;
             std::vector<PeakMoment> places;
             double lastOver = -100.0;
@@ -134,7 +134,7 @@ namespace norm
             }
         }
 
-        void adviseStereoAndDynamics(Proposal& p, float medianRange, bool compare)
+        void adviseStereoAndDynamics(Proposal& p, const Settings& s, float medianRange, bool compare)
         {
             const auto& t = p.stats;
             if (t.correlation < -0.05f)
@@ -151,9 +151,9 @@ namespace norm
             if (compare && t.range > medianRange + 6.0f)
                 p.advice.push_back({ Priority::low, {}, "Check that the quiet parts are still heard, and automate them up in the mix if not",
                                      "LRA is " + oneDecimal(t.range) + " LU against " + oneDecimal(medianRange) + " for the album." });
-            if (p.wantedGainDb > maxCorrectionDb + 0.05f)
-                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.wantedGainDb - maxCorrectionDb) + " dB or more",
-                                     "The track is " + oneDecimal(p.wantedGainDb) + " dB under the target. Loudnalyzer adds " + juce::String(juce::roundToInt(maxCorrectionDb)) + " dB at most." });
+            if (p.wantedGainDb > s.maxGainDb + 0.05f)
+                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.wantedGainDb - s.maxGainDb) + " dB or more",
+                                     "The track is " + oneDecimal(p.wantedGainDb) + " dB under the target. Loudnalyzer adds " + juce::String(s.maxGainDb) + " dB at most." });
         }
     }
 
@@ -189,7 +189,7 @@ namespace norm
             }
             advisePeaks(p, s);
             adviseTone(album, i, s, compare);
-            adviseStereoAndDynamics(p, medianRange, compare);
+            adviseStereoAndDynamics(p, s, medianRange, compare);
             if (! p.stats.wholeHeard)
                 p.advice.push_back({ Priority::medium, {}, "Play this track from start to end",
                                      "Part of it, or the silence around it, was not measured, so its numbers can still change." });

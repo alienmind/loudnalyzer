@@ -31,6 +31,17 @@ the master at 0 dB: it comes after the plugin. If you move a song on the timelin
 listen again.
 
 If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
+**3 Split into songs** cuts a finished export into one numbered WAV per song, without the silence around it.
+Press the button or drop the file on the window (WAV, AIFF or FLAC):
+
+- One file, the whole album: cut and numbered as in the table. If the file does not match the table, it
+  is cut at its own silences, and the panel says so.
+- Several files, from an export with one file per DAW track: each keeps only its song, numbered by its
+  place on the timeline.
+
+The sound is copied sample for sample into a new folder next to the export, at the same rate and bit
+depth. Nothing is overwritten. The panel shows the loudness and true peak of every song.
+
 Copy table puts everything on the clipboard for a spreadsheet, for doing the changes by hand.
 
 | Control | What it does |
@@ -39,9 +50,26 @@ Copy table puts everything on the clipboard for a spreadsheet, for doing the cha
 | Ceiling | True peak limit, your headroom. A track that would go over is raised less |
 | Equal tracks | When a track cannot reach the target, lowers it for all, so they still match |
 | Low and high cut | 12 dB per octave, the same for the whole album |
-| Multiband (auto) | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
-| Max compression | No band is turned down by more than this. 2 dB by default |
+| Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
+| Glue | Off by default. One slow compressor over the whole sound, for the louder half of each song. Not needed when a glue compressor already sits before Loudnalyzer |
+| Max compression | Multiband and Glue together never turn a band down by more than this. 2 dB by default |
 | Silence below, Shortest gap | What counts as a cut between tracks |
+
+**Advanced** opens the rest. The defaults are meant to be left alone, and Reset brings them back.
+Max compression and the ceiling hold whatever is set here.
+
+| Advanced | Default | What it does |
+|---|---|---|
+| Stands out from | 1 dB | A band this much over the rest of the album is brought back |
+| Bring back | 50 % | How much of that difference is taken away |
+| Ratio, strong band and other bands | 2 : 1, 1.5 : 1 | For bands that stand out, and for the others |
+| Loudest moments | 5 % | The part of the song the other bands work on |
+| Attack, Release | 30 ms, 250 ms | Multiband |
+| Glue: Ratio, Works on the loudest | 2 : 1, 50 % | The threshold follows from the share, for each song |
+| Glue: Speed, Ignore bass below | 300 ms, 100 Hz | |
+| Raise at most | 12 dB | Beyond this the mix is the better place |
+| Safety limiter release | 100 ms | |
+| Silence kept | 0.1 s | On both sides of a song in 3 Split into songs |
 
 **Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
 and turns to Custom when you change either number.
@@ -142,5 +170,5 @@ How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TOD
 
 ## License
 
-[MIT](LICENSE). JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
+[MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
 obligations.

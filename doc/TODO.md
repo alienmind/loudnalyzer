@@ -20,12 +20,9 @@
 Goal: one file per track, without selecting and exporting each one by hand in Live. Options, to
 decide after a look at what each really allows:
 
-- **The plugin cuts it itself**, any DAW: in Apply, write the output of each track to its own WAV
-  while an export or playback runs. One pass gives all tracks. Never write from the audio thread.
-  Open: bit depth and dither, how much silence to keep at the ends, file names, what to do when a
-  file exists.
-- **Cut a finished export**: drop the exported album on the window, get one file per track from the
-  known cuts. Simplest, no audio thread involved.
+- **Done: 3 Split into songs.** Drop the exported album, or one file per track, on the window. To try: dropping
+  a file on the plugin window in Live and on a Mac, and a real export.
+- **The plugin writes the files itself** while an export or playback runs. Probably not needed any more.
 - **Live, today, when each song is on its own Live track**: export with Rendered Track set to All
   Individual Tracks and Include Return and Main Effects on. Gives a file per track, but each is as
   long as the selection. Try it with the plugin on Main. Every pass is silent where the other songs
@@ -53,8 +50,7 @@ runs. Two parts can work together. Looked up in December 2026, partly from commu
   Main. Two instances in one host can share memory; some hosts run plugins in separate processes,
   so check that. Mind the latency and what happens when one is missing.
 
-Suggested order: the plugin cuts the export into files, then the extension gives it names and exact
-cuts, then satellites.
+Neither now. The extension only for gapless albums and song names. Satellites are probably not worth it.
 
 ## Ideas
 
@@ -79,8 +75,7 @@ cuts, then satellites.
 ## Release
 
 - After the first release: the card and the page, see `doc/PUBLISHING.md`.
-- Logo in the plugin: the header and an About panel. Assets in `doc/design/`. Ask the designer for
-  the cropped white lockup and an icon with fewer bars for small sizes.
+- An About panel with the version. Ask the designer for an icon with fewer bars for small sizes.
 - Try both installers on a clean machine. Signing: Windows, Apple Developer ID and notarization, PACE for AAX.
 - macOS: keep the AI key in the Keychain instead of a plain file. Check that hosts do not ask for
   the password every time: the Keychain gives access per application, and here that is the DAW.

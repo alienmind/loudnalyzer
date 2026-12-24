@@ -3,7 +3,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "Panels.h"
+#include "AdvancedPanel.h"
 #include "HelpPanel.h"
+#include "SplitPanel.h"
+#include "Theme.h"
 
 /** Loudness of the whole album over time, with the tracks found and the play head. */
 class AlbumOverview : public juce::Component, public juce::SettableTooltipClient
@@ -15,6 +18,7 @@ public:
     std::function<void(int)> onSelect;
 
 private:
+    static constexpr float edge = 14.0f;
     double length() const;
     std::shared_ptr<const AlbumView> view;
     double seconds = -1.0;
@@ -60,6 +64,7 @@ private:
 };
 
 class LoudnalyzerEditor : public juce::AudioProcessorEditor,
+                          public juce::FileDragAndDropTarget,
                           private juce::Timer,
                           private juce::TableListBoxModel
 {
@@ -76,6 +81,11 @@ public:
     /** 0 spectrum, 1 spectrogram, 2 history. */
     void showDetail(int);
     void showHelp(int page) { help.open(page); }
+    void showAdvanced() { advanced.open(); }
+    void showSplit(const juce::StringArray& paths) { splitPanel.split(paths); }
+
+    bool isInterestedInFileDrag(const juce::StringArray& paths) override { return SplitPanel::canRead(paths); }
+    void filesDropped(const juce::StringArray& paths, int, int) override { splitPanel.split(paths); }
 
 private:
     void timerCallback() override { refresh(); }
@@ -96,11 +106,12 @@ private:
     bool hasNotes(int track) const;
 
     LoudnalyzerProcessor& processor;
-    juce::LookAndFeel_V4 look;
+    ui::Look look;
     std::shared_ptr<const AlbumView> view;
     int selected = 0;
 
-    juce::TextButton measureButton { "1  Listen" }, applyButton { "2  Correct the sound" }, clearButton { "Clear" }, copyButton { "Copy table" }, helpButton { "?" };
+    ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" }, splitButton { 3, "Split into songs" };
+    juce::TextButton clearButton { "Clear" }, copyButton { "Copy table" }, helpButton { "?" }, advancedButton { "Advanced" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -110,7 +121,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     Knob target, ceiling, lowCut, highCut, compression, silence, gap;
-    juce::ToggleButton equalToggle { "Equal tracks" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband (auto)" };
+    juce::ToggleButton equalToggle { "Equal tracks" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
 
     AlbumOverview overview;
@@ -125,7 +136,9 @@ private:
     juce::String shownAdvice;
     AiSettingsPanel aiSettings;
     HelpPanel help;
-    juce::Rectangle<int> meterArea, statusArea, titleArea, modeArea;
+    SplitPanel splitPanel { processor };
+    AdvancedPanel advanced { processor.parameters };
+    juce::Rectangle<int> logoArea, stepArea, modeArea, targetCard, soundCard, findCard, tableCard, statusArea, meterArea, adviceCard;
     float limiterDb = 0.0f;
     int limiterHold = 0;
 

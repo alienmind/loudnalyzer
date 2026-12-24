@@ -1,4 +1,5 @@
 #include "Chain.h"
+#include <algorithm>
 
 namespace norm
 {
@@ -18,12 +19,10 @@ namespace norm
         average.assign((size_t) look, 1.0f);
         delayPos = 0;
 
-        attack = 1.0 - std::exp(-1.0 / (0.030 * rate));
-        release = 1.0 - std::exp(-1.0 / (0.250 * rate));
-        limiterRelease = (float) (1.0 - std::exp(-1.0 / (0.100 * rate)));
         mixStep = (float) (1.0 / (0.020 * rate));
 
-        lowCutHz = highCutHz = 0.0f;
+        // Work everything out again for this rate.
+        lowCutHz = highCutHz = attackMs = releaseMs = glueMs = glueLowCutHz = limiterReleaseMs = 0.0f;
         crossovers.fill(0.0f);
         mix = 0.0f;
         nextSeconds = -1.0;
@@ -34,7 +33,7 @@ namespace norm
     {
         for (auto& c : channel)
         {
-            c.lowCut = c.highCut = c.allLow = c.allHigh = {};
+            c.lowCut = c.highCut = c.allLow = c.allHigh = c.side = {};
             c.split = {};
             c.truePeak.reset();
             // Start from the dry signal, or fading in would dip through an empty delay line.
@@ -42,6 +41,8 @@ namespace norm
         }
         envelope.fill(0.0);
         bandGain.fill(1.0f);
+        glueEnvelope = 0.0;
+        glueGain = 1.0f;
         std::fill(average.begin(), average.end(), 1.0f);
         averagePos = 0;
         averageSum = look;
@@ -59,6 +60,17 @@ namespace norm
             lowCut = Biquad::highPass(lowCutHz, rate);
             highCut = Biquad::lowPass(highCutHz, rate);
         }
+        const auto speedOf = [this](float ms) { return 1.0 - std::exp(-1000.0 / (ms * rate)); };
+        if (plan.bandAttackMs != attackMs)
+            attack = speedOf(attackMs = plan.bandAttackMs);
+        if (plan.bandReleaseMs != releaseMs)
+            release = speedOf(releaseMs = plan.bandReleaseMs);
+        if (plan.glueMs != glueMs)
+            glueSpeed = speedOf(glueMs = plan.glueMs);
+        if (plan.limiterReleaseMs != limiterReleaseMs)
+            limiterRelease = (float) speedOf(limiterReleaseMs = plan.limiterReleaseMs);
+        if (plan.glueLowCutHz != glueLowCutHz)
+            sideFilter = Biquad::highPass(glueLowCutHz = plan.glueLowCutHz, rate);
         if (plan.crossovers != crossovers)
         {
             crossovers = plan.crossovers;
@@ -79,8 +91,11 @@ namespace norm
         }
         configure(plan);
         if (! active && mix == 0.0f)
+        {
             for (auto& r : bandReduction)
                 r.store(0.0f, std::memory_order_relaxed);
+            glueReduction.store(0.0f, std::memory_order_relaxed);
+        }
 
         const auto mixDirection = active ? mixStep : -mixStep;
         for (int start = 0; start < numSamples;)
@@ -202,6 +217,48 @@ namespace norm
                 r.store(0.0f, std::memory_order_relaxed);
         }
 
+        // Put the bands together again.
+        double mixed[2][maxChunk];
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            for (int i = 0; i < numSamples; ++i)
+            {
+                mixed[ch][i] = bands[0][ch][i];
+                if (plan.multiband)
+                {
+                    mixed[ch][i] = 0.0;
+                    for (size_t b = 0; b < numBands; ++b)
+                        mixed[ch][i] += bands[b][ch][i] * (from[b] + step[b] * (float) (i + 1));
+                }
+            }
+        }
+
+        const auto glueFrom = glueGain;
+        auto glueDb = 0.0f;
+        if (plan.glue)
+        {
+            for (int i = 0; i < numSamples; ++i)
+            {
+                double power = 0.0;
+                for (int ch = 0; ch < numChannels; ++ch)
+                {
+                    const auto x = sideFilter.process(mixed[ch][i], channel[(size_t) ch].side);
+                    power += x * x;
+                }
+                glueEnvelope += glueSpeed * (power / numChannels - glueEnvelope);
+            }
+            if (t != nullptr)
+            {
+                // Both compressors share the limit: together they never take more.
+                const auto deepestBand = plan.multiband ? -gainToDb(*std::min_element(bandGain.begin(), bandGain.end())) : 0.0f;
+                const auto over = juce::jmax(0.0f, powerToDb(glueEnvelope) - t->glueThresholdDb);
+                glueDb = juce::jlimit(0.0f, juce::jmax(0.0f, plan.maxCompressionDb - deepestBand), over * (1.0f - 1.0f / plan.glueRatio));
+            }
+        }
+        glueGain = dbToGain(-glueDb);
+        const auto glueStep = (glueGain - glueFrom) / (float) numSamples;
+        glueReduction.store(-glueDb, std::memory_order_relaxed);
+
         const auto ceiling = dbToGain(plan.ceilingDb);
         auto deepest = 1.0f;
         for (int i = 0; i < numSamples; ++i)
@@ -219,14 +276,7 @@ namespace norm
             for (int ch = 0; ch < numChannels; ++ch)
             {
                 auto& c = channel[(size_t) ch];
-                double sum = bands[0][ch][i];
-                if (plan.multiband)
-                {
-                    sum = 0.0;
-                    for (size_t b = 0; b < numBands; ++b)
-                        sum += bands[b][ch][i] * (from[b] + step[b] * (float) (i + 1));
-                }
-                const auto y = (float) (sum * trackGain);
+                const auto y = (float) (mixed[ch][i] * (glueFrom + glueStep * (float) (i + 1)) * trackGain);
                 peak = juce::jmax(peak, c.truePeak.process(y));
                 delayed[ch] = c.wet[at];
                 c.wet[at] = y;

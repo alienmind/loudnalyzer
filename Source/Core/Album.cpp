@@ -318,9 +318,6 @@ namespace norm
     {
         using Thirds = std::array<double, numThirds>;
 
-        // Tonal differences below this are taste, not a fault.
-        constexpr float toleranceDb = 1.0f;
-
         const Thirds& kWeights()
         {
             static const Thirds weights = []
@@ -375,10 +372,18 @@ namespace norm
         auto& plan = album.plan;
         plan.edgeFilters = s.edgeFilters;
         plan.multiband = s.multiband;
+        plan.glue = s.glue;
         plan.lowCutHz = s.lowCutHz;
         plan.highCutHz = s.highCutHz;
         plan.maxCompressionDb = s.maxCompressionDb;
         plan.ceilingDb = s.ceilingDb;
+        plan.bandAttackMs = s.bandAttackMs;
+        plan.bandReleaseMs = s.bandReleaseMs;
+        plan.limiterReleaseMs = s.limiterReleaseMs;
+        plan.glueRatio = s.glueRatio;
+        plan.glueMs = s.glueMs;
+        plan.glueLowCutHz = s.glueLowCutHz;
+        album.maxGainDb = s.maxGainDb;
         plan.numTracks = (int) stats.size();
         album.usedTarget = album.commonLufs = s.targetLufs;
         if (stats.empty())
@@ -431,6 +436,11 @@ namespace norm
                 p.againstAlbumDb[b] = p.bandDb[b] - centre;
         }
 
+        Thirds sidePower;
+        const auto sideFilter = Biquad::highPass(s.glueLowCutHz, 48000.0);
+        for (int i = 0; i < numThirds; ++i)
+            sidePower[(size_t) i] = sideFilter.powerAt(thirdCentre(i), 48000.0);
+
         auto common = std::numeric_limits<float>::max();
         for (size_t i = 0; i < album.tracks.size(); ++i)
         {
@@ -452,45 +462,63 @@ namespace norm
             for (size_t b = 0; b < numBands; ++b)
             {
                 const auto excess = p.againstAlbumDb[b];
-                if (excess > toleranceDb)
+                if (excess > s.bandToleranceDb)
                 {
-                    // Too much of this band for the album: bring its average level half way back,
-                    // never by more than allowed.
-                    const auto wanted = juce::jmin(s.maxCompressionDb, 0.5f * excess);
-                    out.bands[b].ratio = 2.0f;
-                    out.bands[b].thresholdDb = p.bandDb[b] + p.stats.lufs - wanted * 2.0f;
+                    // Too much of this band for the album: bring its average level part of the way
+                    // back, never by more than allowed.
+                    const auto wanted = juce::jmin(s.maxCompressionDb, 0.01f * s.bandSharePercent * excess);
+                    out.bands[b].ratio = s.bandOverRatio;
+                    out.bands[b].thresholdDb = p.bandDb[b] + p.stats.lufs - wanted / (1.0f - 1.0f / s.bandOverRatio);
                 }
                 else
                 {
                     // Only touches the loudest moments.
-                    out.bands[b].ratio = 1.5f;
-                    out.bands[b].thresholdDb = percentile(levels[b], 0.95);
+                    out.bands[b].ratio = s.bandPeakRatio;
+                    out.bands[b].thresholdDb = percentile(levels[b], 1.0 - 0.01 * s.bandLoudPercent);
                 }
             }
 
             // Run the compressor on the measurements to know how much loudness it will take.
-            double before = 0.0, after = 0.0;
+            double before = 0.0;
+            std::vector<double> after(seconds.size());
+            std::vector<float> side(seconds.size()), deepest(seconds.size());   // what the glue compressor hears, and what is used up of the limit
             for (size_t n = 0; n < seconds.size(); ++n)
             {
                 std::array<double, numBands> gain;
+                double heard = 0.0;
                 for (size_t b = 0; b < numBands; ++b)
                 {
                     const auto over = juce::jmax(0.0f, levels[b][n] - out.bands[b].thresholdDb);
                     const auto cut = s.multiband ? juce::jmin(s.maxCompressionDb, over * (1.0f - 1.0f / out.bands[b].ratio)) : 0.0f;
                     p.reductionDb[b] -= cut / (float) seconds.size();
+                    deepest[n] = juce::jmax(deepest[n], cut);
                     gain[b] = dbToPower(-cut);
                 }
                 for (int t = 0; t < numThirds; ++t)
                 {
                     const auto k = seconds[n][(size_t) t] * kWeights()[(size_t) t];
                     before += k;
-                    after += k * edgePower[(size_t) t] * gain[bandOf(t)];
+                    after[n] += k * edgePower[(size_t) t] * gain[bandOf(t)];
+                    heard += seconds[n][(size_t) t] * edgePower[(size_t) t] * gain[bandOf(t)] * sidePower[(size_t) t];
+                }
+                side[n] = powerToDb(heard);
+            }
+            if (s.glue)
+            {
+                // The louder part of the song is held together, whatever its gain.
+                out.glueThresholdDb = percentile(side, 1.0 - 0.01 * s.gluePercent);
+                for (size_t n = 0; n < seconds.size(); ++n)
+                {
+                    const auto over = juce::jmax(0.0f, side[n] - out.glueThresholdDb);
+                    const auto cut = juce::jmin(s.maxCompressionDb - deepest[n], over * (1.0f - 1.0f / s.glueRatio));
+                    p.glueDb -= cut / (float) seconds.size();
+                    after[n] *= dbToPower(-cut);
                 }
             }
-            p.lossDb = juce::jmax(0.0f, powerToDb(before) - powerToDb(after));
+            p.lossDb = juce::jmax(0.0f, powerToDb(before) - powerToDb(sumOf(after)));
 
             p.maxGainDb = s.ceilingDb - p.stats.truePeakDb;
-            common = juce::jmin(common, p.stats.lufs - p.lossDb + juce::jmin(p.maxGainDb, maxCorrectionDb));
+            common = juce::jmin(common, p.stats.lufs - p.lossDb + juce::jmin(p.maxGainDb, s.maxGainDb));
         }
 
         album.commonLufs = common;
@@ -505,8 +533,8 @@ namespace norm
 
             const auto wanted = album.usedTarget - p.stats.lufs + p.lossDb + p.trimDb;
             p.wantedGainDb = wanted;
-            p.gainDb = juce::jlimit(-24.0f, maxCorrectionDb, juce::jmin(wanted, p.maxGainDb));
-            p.limitedByPeak = p.maxGainDb < juce::jmin(wanted, maxCorrectionDb) - 0.05f;
+            p.gainDb = juce::jlimit(-24.0f, s.maxGainDb, juce::jmin(wanted, p.maxGainDb));
+            p.limitedByPeak = p.maxGainDb < juce::jmin(wanted, s.maxGainDb) - 0.05f;
             p.expectedLufs = p.stats.lufs - p.lossDb + p.gainDb;
 
             plan.tracks[i].from = i == 0 ? -1.0e9 : p.stats.cutBefore;

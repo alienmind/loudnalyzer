@@ -29,20 +29,35 @@ trims are stored as times, so they survive measuring again.
 `makePlan` is a pure function of tracks, settings and trims.
 
 - Gain = target - loudness + what filters and compressor take + trim, limited to ceiling - true
-  peak, and to +12 dB.
+  peak, and to Raise at most (+12 dB).
 - The loss is found by running the compressor on the measured spectrum, second by second.
 - Bands: the three crossovers go to the emptiest third octave near the usual places, after taking
   out the tilt of the album's average spectrum.
 - Compressor: each band is compared with the median of the album at equal loudness. More than
   1 dB over: ratio 2, threshold set so the average reduction is half the excess. Otherwise ratio
   1.5 on the loudest 5 percent. Attack 30 ms, release 250 ms, never more than Max compression.
+- Glue, optional: ratio 2 over the whole sound, threshold at the median level of the song's seconds, the
+  level taken above 100 Hz with one time constant of 300 ms. It gets what the deepest band leaves of
+  Max compression, so the two together keep the promise. Its loss is part of the loss above.
+
+The numbers above are defaults. `Source/Advanced.h` is the one table behind their parameters, the
+Advanced panel and `readSettings`; the values themselves are in `Settings`. Fast attack and release make
+the expected loudness less exact, because the plan works with seconds.
 
 ## Chain
 
-Low and high cut, Linkwitz-Riley split with phase compensation, compressor, track gain (50 ms ramp
+Low and high cut, Linkwitz-Riley split with phase compensation, compressor, glue, track gain (50 ms ramp
 at the cut, no ramp when the play head jumps), true peak limiter with 5 ms look-ahead. Latency is
 constant in both modes and in bypass: 5 ms plus 6 samples. The modes are called Listen (measure) and
 Correct the sound (apply) on screen. They crossfade in 20 ms.
+
+## Split into songs
+
+`Core/Splitter` measures the file with the same `Analyser`, then finds where it starts on the timeline
+by correlating its loudness with that of the album (first per second, then per 100 ms). A score over 0.8
+means the table's cuts are used, so joined songs stay whole and numbers match. Otherwise the file is cut
+at its own silences. Each song keeps its fade down to -80 LUFS, at most 3 s, and 0.1 s of silence. It runs
+on the panel's own thread; closing the plugin window stops it and removes the unfinished folder.
 
 ## Advice and AI
 

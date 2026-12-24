@@ -5,8 +5,8 @@
 
 namespace norm
 {
-    /** Audio thread: low and high cut, 4 band compressor, one fixed gain per track, and a true
-        peak limiter as a safety net. No locks and no allocation after prepare(). */
+    /** Audio thread: low and high cut, 4 band compressor, one fixed gain per track, an
+        optional glue compressor, and a true peak limiter as a safety net. No locks and no allocation after prepare(). */
     class Chain
     {
     public:
@@ -20,6 +20,7 @@ namespace norm
         /** Deepest reduction since the last call, in dB, 0 or below. Any thread. */
         float takeLimiterReduction() { return limiterReduction.exchange(0.0f); }
         float getBandReduction(int band) const { return bandReduction[(size_t) band].load(); }
+        float getGlueReduction() const { return glueReduction.load(); }
 
     private:
         static constexpr int maxChunk = 16;   // gains are worked out once per chunk
@@ -41,7 +42,7 @@ namespace norm
         struct SplitState { std::array<Biquad::State, 2> low, high; };
         struct Channel
         {
-            Biquad::State lowCut, highCut, allLow, allHigh;
+            Biquad::State lowCut, highCut, allLow, allHigh, side;
             std::array<SplitState, numBands - 1> split;
             TruePeak truePeak;
             std::vector<float> dry, wet;      // delay lines
@@ -50,9 +51,17 @@ namespace norm
         int delayPos = 0;
 
         double attack = 0, release = 0;
+        float attackMs = 0, releaseMs = 0, glueMs = 0, glueLowCutHz = 0, limiterReleaseMs = 0;   // current, like the filters
         std::array<double, numBands> envelope {};
         std::array<float, numBands> bandGain {};
         std::array<std::atomic<float>, numBands> bandReduction {};
+
+        // One time for up and down: the average is then the one makePlan works with, and
+        // everything short passes untouched.
+        Biquad sideFilter;
+        double glueSpeed = 0, glueEnvelope = 0;
+        float glueGain = 1.0f;
+        std::atomic<float> glueReduction { 0.0f };
 
         float trackGain = 1.0f, trackGainTarget = 1.0f, trackGainStep = 0.0f;
         double nextSeconds = -1.0;
