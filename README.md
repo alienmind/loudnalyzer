@@ -158,8 +158,7 @@ cmake --build build-win7 --config Release --target Loudnalyzer_VST3 --target Lou
 ```
 
 Both versions are the same plugin for a DAW, so a project opens with either. Install only one of them
-on a computer. The Windows 7 version shows the JUCE logo for a few seconds when its window opens, and it
-has not been tried on a real Windows 7 yet.
+on a computer. The Windows 7 version has not been tried on a real Windows 7 yet.
 
 macOS, universal (Apple Silicon and Intel) for 10.13 and later:
 
@@ -191,4 +190,4 @@ How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TOD
 ## License
 
 [MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
-obligations.
+obligations. The Windows 7 version uses JUCE 7 under GPLv3, so its binaries are under GPLv3.

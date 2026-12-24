@@ -109,6 +109,11 @@ target_compile_definitions(Loudnalyzer PUBLIC
     LOUDNALYZER_VERSION="${PROJECT_VERSION}"
 )
 
+# JUCE 7 draws its logo over the window. Its licence allows this only because we use it under GPLv3.
+if(LOUDNALYZER_WINDOWS7)
+    target_compile_definitions(Loudnalyzer PUBLIC JUCE_DISPLAY_SPLASH_SCREEN=0)
+endif()
+
 target_link_libraries(Loudnalyzer
     PRIVATE
         LoudnalyzerPrompt
