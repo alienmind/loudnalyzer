@@ -1,6 +1,6 @@
 # Publishing
 
-How the page `www.alienmind.eu/loudnalyzer/` comes about, and what is left to do. The site is the
+How the page `www.alienmind.eu/loudnalyzer/` comes about. The site is the
 sibling repo `../www.alienmind.eu`.
 
 ## How it works
@@ -16,22 +16,13 @@ sibling repo `../www.alienmind.eu`.
 - The site deploys on a push to its `main` and every night at 03:30 UTC. After the first time, a
   change to `doc/ABOUT.md` on `main` here goes live by itself the next night.
 
-## Steps, in this order
+## After the first release
 
-1. Done: the public repo `alienmind/loudnalyzer` with `main` pushed.
-2. Only then apply `doc/website.patch` in `../www.alienmind.eu`, commit and push. If the site lists
-   a repo that does not exist, its fetch step fails and nothing deploys, for any project.
+In the site, add `websiteUrl="https://github.com/alienmind/loudnalyzer/releases/latest"` to the card
+in `src/App.tsx`. Here, remove "Early version" from `doc/ABOUT.md` once it is true.
 
-   ```
-   cd ../www.alienmind.eu
-   git apply ../normalizer/doc/website.patch
-   ```
-
-3. Check `https://www.alienmind.eu/loudnalyzer/index.html` and the card.
-4. After the first release, add
-   `websiteUrl="https://github.com/alienmind/loudnalyzer/releases/latest"` to the card and remove
-   "Early version" from `doc/ABOUT.md`.
-5. Delete `doc/website.patch`.
+Never rename or delete this repo while the site lists it: the site's fetch step fails and nothing
+deploys, for any project.
 
 To preview the page with uncommitted changes, this folder has to be called `loudnalyzer` too. The
 site then takes it from `../loudnalyzer`: `pnpm fetch:projects`, `pnpm build:docs`, `pnpm dev`.

@@ -49,7 +49,8 @@ that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local serve
 `http://localhost`), your key, and a model. Then:
 
 - It sends only measurements, and only when you press the button. No audio, names or project data.
-- The key is kept for your user on this computer, encrypted on Windows, never in the DAW project.
+- The key stays on this computer, never in the DAW project. On Windows it is encrypted for your user.
+  On macOS it is not encrypted yet: it is in a file that only your user can read.
 - The answers are saved with the project. They are advice: the AI changes nothing.
 
 The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
@@ -64,21 +65,40 @@ The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
 
 ## Building
 
-Visual Studio 2026 with "Desktop development with C++", CMake 4.2 or later, Git.
+You need CMake and Git, and Visual Studio 2026 with "Desktop development with C++" (CMake 4.2 or
+later) on Windows, or Xcode (CMake 3.22 or later) on macOS. The first configure clones JUCE 8.0.4.
+
+Windows:
 
 ```
 cmake -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --target Loudnalyzer_VST3
-cmake --build build --config Release --target Loudnalyzer_AAX
-cmake --build build --config Release --target LoudnalyzerTests
+cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AAX --target LoudnalyzerTests
 ```
 
-The first configure clones JUCE 8.0.4. Plugins land in `build\Loudnalyzer_artefacts\Release\`.
-Copy `VST3\Loudnalyzer.vst3` to `C:\Program Files\Common Files\VST3`, or configure with
-`-DLOUDNALYZER_COPY_AFTER_BUILD=ON`. For a release add `-DLOUDNALYZER_LTO=ON`: smaller and
-faster code, but links take minutes. On macOS use `-G Xcode` and also build `Loudnalyzer_AU`.
+macOS, universal (Apple Silicon and Intel) for 10.13 and later:
 
-`LoudnalyzerTests.exe` runs all checks; `LoudnalyzerTests.exe --snapshot ui.png` draws the window.
+```
+cmake -B build -G Xcode
+cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AU --target Loudnalyzer_AAX --target LoudnalyzerTests
+```
+
+There is no Linux build.
+
+The plugins land in `build/Loudnalyzer_artefacts/Release/`. Copy them to your plugin folder, or
+configure with `-DLOUDNALYZER_COPY_AFTER_BUILD=ON`:
+
+| | Windows | macOS |
+|---|---|---|
+| VST3 | `C:\Program Files\Common Files\VST3` | `~/Library/Audio/Plug-Ins/VST3` |
+| AU | | `~/Library/Audio/Plug-Ins/Components` |
+
+For a release add `-DLOUDNALYZER_LTO=ON`: smaller and faster code, but links take minutes.
+
+GitHub builds and tests both platforms on every push to `main`. Pushing a tag `v*` also makes a
+release with installers and zips; a tag with a suffix, like `v0.1.0-beta1`, is a pre-release. See
+[installer/README.md](installer/README.md).
+
+`LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window.
 
 How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).
 

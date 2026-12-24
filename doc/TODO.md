@@ -5,7 +5,7 @@
 - Try it in Live: load, Measure an album, Apply, export, save and reopen the set. Check typing and
   pasting in AI settings, and that the space bar still starts Live.
 - Ask AI engineer with a real key. Only tested against a fake local service so far.
-- Build and run on macOS (AU, VST3). CI compiles it once the repo is on GitHub.
+- Run the AU and VST3 on a Mac. CI only compiles them and runs the tests.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
 
 ## Better numbers
@@ -37,9 +37,10 @@
 
 ## Release
 
-- Publish on GitHub and www.alienmind.eu: steps in `doc/PUBLISHING.md`.
+- After the first release: the card and the page, see `doc/PUBLISHING.md`.
 - Logo in the plugin: the header and an About panel. Assets in `doc/design/`. Ask the designer for
   the cropped white lockup and an icon with fewer bars for small sizes.
-- Installers like dawcam's. Signing: Windows, Apple Developer ID and notarization, PACE for AAX.
-- macOS: keep the AI key in the Keychain instead of a file.
+- Try both installers on a clean machine. Signing: Windows, Apple Developer ID and notarization, PACE for AAX.
+- macOS: keep the AI key in the Keychain instead of a plain file. Check that hosts do not ask for
+  the password every time: the Keychain gives access per application, and here that is the DAW.
 - Trademark check of the name.

@@ -48,8 +48,10 @@ constant in both modes and in bypass: 5 ms plus 6 samples. Measure and Apply cro
 `Core/Advice.cpp` holds the rules. `Ai/Engineer` sends the same facts to an OpenAI compatible
 `/chat/completions`, with `prompts/mastering_engineer.md` as the system prompt. It lists the
 models with the key, asks for JSON, and drops what is malformed. The user sees only the
-HTTP status of an error. No redirects are followed. https only, except this computer. Account file: `%APPDATA%\AlienMind\Loudnalyzer\ai.json`, key encrypted with DPAPI;
-on macOS `~/Library/Application Support/AlienMind/Loudnalyzer/ai.json`, mode 600.
+HTTP status of an error. No redirects are followed. https only, except this computer.
+
+The account is in `AlienMind/Loudnalyzer/ai.json` under `%APPDATA%` on Windows, with the key encrypted
+by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not encrypted.
 
 ## State
 

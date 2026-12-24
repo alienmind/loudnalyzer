@@ -14,7 +14,7 @@ album and gives each track one gain. Read `doc/ARCHITECTURE.md` first. Sibling p
 5. **The AI only advises.** It never sets a parameter. It gets measurements only, on a button
    press. The key never goes into the plugin state, a log, an error text, or a redirect.
 6. **Never change** `PLUGIN_CODE`, `PLUGIN_MANUFACTURER_CODE`, `BUNDLE_ID` or a parameter id after
-   a release: saved projects find the plugin by them.
+   a release: saved projects find the plugin by them. The same goes for `AppId` in the installer.
 7. **Never invent a JUCE API.** Read `build/_deps/juce-src/modules/`.
 8. Do not install the plugin or start a DAW unasked.
 
