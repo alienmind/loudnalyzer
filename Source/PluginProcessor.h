@@ -6,6 +6,7 @@
 #include "Core/Album.h"
 #include "Core/Analyser.h"
 #include "Core/Chain.h"
+#include "Core/Profiles.h"
 
 /** What the editor draws. Made on the analysis thread and never changed afterwards. */
 struct AlbumView
@@ -55,6 +56,11 @@ public:
     void splitAgain(const norm::TrackStats&);
     juce::String getReport() const;
 
+    /** Message thread. Sets target and ceiling to those of norm::profiles[index]. */
+    void setProfile(int index);
+    /** Index in norm::profiles, or -1 when target and ceiling were set by hand. */
+    int getProfile() const;
+
     /** Message thread. Sends the measurements to the user's AI service. The answer ends up in the
         view, an error in getAiError(). */
     void askEngineer();
@@ -100,6 +106,8 @@ private:
     norm::Analyser analyser;
     norm::TripleBuffer<norm::Plan> planForAudio;
     std::atomic<float>* mode = nullptr;
+
+    std::atomic<int> chosenProfile { -1 };   // several share their numbers, so those alone do not tell
 
     // The album. Never locked by the audio thread.
     mutable juce::CriticalSection albumLock;

@@ -92,7 +92,7 @@ private:
     int selected = 0;
 
     juce::TextButton measureButton { "1  Measure" }, applyButton { "2  Apply" }, clearButton { "Clear" }, copyButton { "Copy table" };
-    juce::ComboBox presetBox;
+    juce::ComboBox profileBox;
 
     struct Knob
     {

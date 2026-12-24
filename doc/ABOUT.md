@@ -26,8 +26,9 @@ in a DAW yet.
 ## What it does
 
 - One fixed gain per track, changed only in the silence between tracks.
-- You choose the target loudness and the true peak ceiling, by hand or from a streaming preset. A
-  track that would go over the ceiling is raised less.
+- You choose the target loudness and the true peak ceiling, by hand or from a profile:
+  Spotify, Apple Music, YouTube, Amazon Music, Tidal, Deezer, or one master for all of them. A track
+  that would go over the ceiling is raised less.
 - Optional gentle 4 band compression, at most 2 dB per band by default. The bands are found from the
   album, and a track gets more of it where it stands out from the others.
 - Recommendations worked out from the measurements: which peaks hold a track back, which band is too

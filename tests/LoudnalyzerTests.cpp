@@ -390,6 +390,44 @@ namespace
         check(p->getView()->album.tracks.empty(), "clear");
     }
 
+    void testProfiles()
+    {
+        std::cout << "Profiles" << std::endl;
+        const auto find = [](const juce::String& id)
+        {
+            for (int i = 0; i < norm::numProfiles; ++i)
+                if (id == norm::profiles[i].id)
+                    return i;
+            return -1;
+        };
+        const auto value = [](LoudnalyzerProcessor& p, const char* id) { return p.parameters.getRawParameterValue(id)->load(); };
+        auto p = makePlugin(48000.0);
+        check(p->getProfile() == find("streaming"), "a new plugin is set for all streaming services");
+
+        auto allReached = true;
+        for (int i = 0; i < norm::numProfiles; ++i)
+        {
+            p->setProfile(i);
+            allReached = allReached && p->getProfile() == i
+                      && std::abs(value(*p, LoudnalyzerProcessor::targetId) - norm::profiles[i].targetLufs) < 0.01f
+                      && std::abs(value(*p, LoudnalyzerProcessor::ceilingId) - norm::profiles[i].ceilingDb) < 0.01f;
+        }
+        check(allReached, "every profile sets its target and ceiling, and stays chosen");
+
+        const auto reload = [&]
+        {
+            juce::MemoryBlock state;
+            p->getStateInformation(state);
+            auto q = makePlugin(48000.0);
+            q->setStateInformation(state.getData(), (int) state.getSize());
+            return q->getProfile();
+        };
+        p->setProfile(find("tidal"));
+        check(reload() == find("tidal"), "the project remembers it, also when others share its numbers");
+        set(*p, LoudnalyzerProcessor::targetId, -13.0f);
+        check(p->getProfile() == -1 && reload() == -1, "changed by hand: custom");
+    }
+
     void testAdvice()
     {
         std::cout << "Recommendations" << std::endl;
@@ -580,7 +618,7 @@ int main(int argc, char* argv[])
         { "album", [] { testAlbum(48000.0, 2); } },
         { "mono", [] { testAlbum(44100.0, 1); } },
         { "dsp", [] { testSplitIsFlat(); testLimiter(); } },
-        { "editing", testEditing },
+        { "editing", [] { testEditing(); testProfiles(); } },
         { "advice", testAdvice },
         { "ai", testEngineer },
     };

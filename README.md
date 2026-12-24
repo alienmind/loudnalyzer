@@ -27,13 +27,29 @@ Copy table puts everything on the clipboard for a spreadsheet, for doing the cha
 
 | Control | What it does |
 |---|---|
-| Target | Integrated loudness for every track. Service presets fill in target and ceiling |
+| Target | Integrated loudness for every track. A profile fills in target and ceiling |
 | Ceiling | True peak limit, your headroom. A track that would go over is raised less |
 | Equal tracks | When a track cannot reach the target, lowers it for all, so they still match |
 | Low and high cut | 12 dB per octave, the same for the whole album |
 | Multiband (auto) | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
 | Max compression | No band is turned down by more than this. 2 dB by default |
 | Silence below, Shortest gap | What counts as a cut between tracks |
+
+**Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
+and turns to Custom when you change either number.
+
+| Profile | LUFS | dBTP | Where the figures come from |
+|---|---|---|---|
+| All streaming services | -14 | -1 | Our choice: one master for every service |
+| Spotify | -14 | -1 | [Spotify](https://support.spotify.com/us/artists/article/loudness-normalization/) |
+| Apple Music | -16 | -1 | [Reported](https://beamtracer.com/blog/streaming-loudness-targets), no stereo figure from Apple found |
+| YouTube, Tidal | -14 | -1 | Reported, not official |
+| Amazon Music | -14 | -2 | Reported, and sources differ on the ceiling |
+| Deezer | -15 | -1 | Reported, not official |
+| Dynamic album | -18 | -1 | Our choice, not a service |
+| Broadcast | -23 | -1 | EBU R128 |
+
+These are the levels the services play at, not delivery rules. They change: check before a release.
 
 A true peak limiter sits at the end as a safety net. The gains are chosen so it should not work;
 the meter shows it when it does.

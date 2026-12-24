@@ -30,16 +30,6 @@ namespace
 
     enum Column { number = 1, start, length, lufs, range, peak, correlation, gain, trim, result, resultPeak, recommendation };
 
-    struct Preset { const char* name; float target, ceiling; };
-    // Common targets for these services. Check their current pages before relying on them.
-    constexpr Preset presets[] = {
-        { "Spotify, YouTube, Tidal (-14)", -14.0f, -1.0f },
-        { "Amazon Music (-14, -2 dBTP)", -14.0f, -2.0f },
-        { "Apple Music (-16)", -16.0f, -1.0f },
-        { "Dynamic album (-18)", -18.0f, -1.0f },
-        { "Broadcast EBU R128 (-23)", -23.0f, -1.0f },
-    };
-
     class TrimSlider : public juce::Slider
     {
     public:
@@ -354,19 +344,16 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     for (auto* b : { &measureButton, &applyButton, &clearButton, &copyButton })
         addAndMakeVisible(b);
 
-    presetBox.setTextWhenNothingSelected("Service presets");
-    for (int i = 0; i < (int) std::size(presets); ++i)
-        presetBox.addItem(presets[i].name, i + 1);
-    presetBox.onChange = [this]
+    profileBox.setTextWhenNothingSelected("Profile: Custom");
+    for (const auto isService : { true, false })
     {
-        const auto i = presetBox.getSelectedItemIndex();
-        if (i < 0)
-            return;
-        setParameter(LoudnalyzerProcessor::targetId, presets[i].target);
-        setParameter(LoudnalyzerProcessor::ceilingId, presets[i].ceiling);
-        presetBox.setSelectedId(0, juce::dontSendNotification);
-    };
-    addAndMakeVisible(presetBox);
+        profileBox.addSectionHeading(isService ? "Publish on" : "Other");
+        for (int i = 0; i < numProfiles; ++i)
+            if (const auto& profile = profiles[i]; profile.isService == isService)
+                profileBox.addItem(juce::String(profile.name) + "  (" + juce::String(profile.targetLufs, 0) + " LUFS, " + juce::String(profile.ceilingDb, 0) + " dBTP)", i + 1);
+    }
+    profileBox.onChange = [this] { processor.setProfile(profileBox.getSelectedId() - 1); };
+    addAndMakeVisible(profileBox);
 
     const auto setUp = [this](Knob& k, const char* id, const char* name, const char* unit, const char* tip)
     {
@@ -469,6 +456,11 @@ void LoudnalyzerEditor::refresh()
     const auto applying = processor.parameters.getRawParameterValue(LoudnalyzerProcessor::modeId)->load() >= 0.5f;
     measureButton.setToggleState(! applying, juce::dontSendNotification);
     applyButton.setToggleState(applying, juce::dontSendNotification);
+
+    const auto profile = processor.getProfile();
+    profileBox.setSelectedId(profile + 1, juce::dontSendNotification);
+    profileBox.setTooltip(profile < 0 ? juce::String("Target and ceiling set by hand. Pick where you publish to fill them in.")
+                                      : juce::String(profiles[profile].note));
 
     if (newView != view)
     {
@@ -618,7 +610,7 @@ void LoudnalyzerEditor::resized()
     top.removeFromRight(4);
     copyButton.setBounds(top.removeFromRight(100));
     top.removeFromRight(12);
-    presetBox.setBounds(top.removeFromRight(juce::jmin(240, top.getWidth() - 8)));
+    profileBox.setBounds(top.removeFromRight(juce::jmin(320, top.getWidth() - 8)));
     area.removeFromTop(8);
 
     statusArea = area.removeFromBottom(18);

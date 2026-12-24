@@ -7,6 +7,7 @@ using namespace norm;
 namespace
 {
     constexpr int stateVersion = 1;
+    const juce::Identifier profileProperty { "profile" };
 
     /** Tells whether two plans are about the same music. Coarse, so that a reload matches. */
     juce::String describe(const AlbumPlan& album)
@@ -330,12 +331,38 @@ juce::String LoudnalyzerProcessor::getReport() const
 }
 
 //==============================================================================
+void LoudnalyzerProcessor::setProfile(int index)
+{
+    if (! juce::isPositiveAndBelow(index, numProfiles))
+        return;
+    chosenProfile = index;
+    for (const auto& [id, value] : { std::pair(targetId, profiles[index].targetLufs), std::pair(ceilingId, profiles[index].ceilingDb) })
+    {
+        auto* p = parameters.getParameter(id);
+        p->beginChangeGesture();
+        p->setValueNotifyingHost(p->convertTo0to1(value));
+        p->endChangeGesture();
+    }
+    // Between two services with the same numbers no parameter changes, but the project does.
+    updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
+}
+
+int LoudnalyzerProcessor::getProfile() const
+{
+    return matchProfile(chosenProfile, parameters.getRawParameterValue(targetId)->load(), parameters.getRawParameterValue(ceilingId)->load());
+}
+
 void LoudnalyzerProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
     const juce::ScopedLock sl(albumLock);
     juce::MemoryOutputStream out(dest, false);
     out.writeInt(stateVersion);
-    parameters.copyState().writeToStream(out);
+    auto tree = parameters.copyState();
+    if (const auto profile = getProfile(); profile >= 0)
+        tree.setProperty(profileProperty, profiles[profile].id, nullptr);
+    else
+        tree.removeProperty(profileProperty, nullptr);
+    tree.writeToStream(out);
     out.writeInt((int) joins.size());
     for (auto j : joins)
         out.writeDouble(j);
@@ -361,6 +388,11 @@ void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
     if (! tree.hasType(parameters.state.getType()))
         return;
     parameters.replaceState(tree);
+    const auto id = tree[profileProperty].toString();
+    chosenProfile = -1;
+    for (int i = 0; i < numProfiles; ++i)
+        if (id == profiles[i].id)
+            chosenProfile = i;
 
     const juce::ScopedLock sl(albumLock);
     joins.clear();
