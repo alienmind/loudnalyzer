@@ -9,7 +9,7 @@ sit at a comparable loudness. VST3, AU and AAX.
 It is not a mastering suite. Each track gets **one fixed gain**, changed only in the silence
 between tracks, so every track keeps its dynamics. Peaks never go over the ceiling you set.
 
-Status: 0.1.0, not tried in a DAW yet. The tests run the real plugin without one.
+Status: 0.1.0 beta. An early build measured an album in Ableton Live; the rest is only tested without a DAW.
 
 ## Using it
 
@@ -127,7 +127,8 @@ The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
 - Tracks that run into each other without silence count as one.
 - Up to 64 tracks and 4 hours. Mono or stereo.
 - AAX is experimental: never run in Pro Tools and not PACE-signed, so only Pro Tools Developer
-  can load it. AU has not been built yet, it needs a Mac.
+  can load it. The AU passes
+  Apple's check on GitHub but has not been tried in a DAW.
 
 ## Building
 
@@ -139,6 +140,13 @@ Windows:
 ```
 cmake -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AAX --target LoudnalyzerTests
+```
+
+For a 32 bit DAW, the VST3 only. It needs Windows 10 or later too, like JUCE 8:
+
+```
+cmake -B build-x86 -G "Visual Studio 18 2026" -A Win32
+cmake --build build-x86 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
 ```
 
 macOS, universal (Apple Silicon and Intel) for 10.13 and later:
@@ -155,7 +163,7 @@ configure with `-DLOUDNALYZER_COPY_AFTER_BUILD=ON`:
 
 | | Windows | macOS |
 |---|---|---|
-| VST3 | `C:\Program Files\Common Files\VST3` | `~/Library/Audio/Plug-Ins/VST3` |
+| VST3 | `C:\Program Files\Common Files\VST3`, for 32 bit on 64 bit Windows `C:\Program Files (x86)\Common Files\VST3` | `~/Library/Audio/Plug-Ins/VST3` |
 | AU | | `~/Library/Audio/Plug-Ins/Components` |
 
 For a release add `-DLOUDNALYZER_LTO=ON`: smaller and faster code, but links take minutes.

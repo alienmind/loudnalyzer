@@ -1,4 +1,4 @@
-# Builds and tests Windows (VST3, experimental AAX) and macOS (VST3, AU, experimental AAX), with an
+# Builds and tests Windows (VST3 in 64 and 32 bit, experimental AAX) and macOS (VST3, AU, experimental AAX), with an
 # installer for each. A push to main, a pull request or a run by hand uploads workflow artifacts.
 # A pushed tag v* also attaches everything to a GitHub release. A failed test stops the release.
 name: Release
@@ -52,6 +52,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: loudnalyzer-windows
+          path: dist/*
+          if-no-files-found: error
+
+  # For 32 bit DAWs. VST3 only, no installer.
+  windows-32bit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -A Win32 "-DLOUDNALYZER_LTO=$env:LTO"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target LoudnalyzerTests
+
+      - name: Test
+        run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-32bit-vst3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loudnalyzer-windows-32bit
           path: dist/*
           if-no-files-found: error
 
@@ -112,7 +138,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, macos]
+    needs: [windows, windows-32bit, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -127,11 +153,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<EOF
-          Loudnalyzer $VERSION for Windows (x64) and macOS (universal: Apple Silicon and Intel).
+          Loudnalyzer $VERSION for Windows 10 or later (64 and 32 bit) and macOS (universal: Apple Silicon and Intel).
+
+          This is an early version. Keep a copy of your project, and listen to every export before you publish it.
 
           **Windows**
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
           - **VST3**: or unzip and copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
+          - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
 
           **macOS**
           - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`. Not signed or notarized: open it once, then allow it in System Settings > Privacy & Security.
