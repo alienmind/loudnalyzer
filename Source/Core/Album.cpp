@@ -420,6 +420,16 @@ namespace norm
 
     }
 
+    juce::String estimatedTracks(const AlbumPlan& album)
+    {
+        juce::StringArray list;
+        for (size_t i = 0; i < album.tracks.size(); ++i)
+            if (! album.tracks[i].measured)
+                list.add(juce::String((int) i + 1));
+        return list.isEmpty() || list.size() == (int) album.tracks.size() ? juce::String()
+             : "Gain and Expected of track" + juce::String(list.size() > 1 ? "s " : " ") + list.joinIntoString(", ") + " are still estimates: not yet measured from the recording.";
+    }
+
     /** The seconds of a band that cancel in mono, and how strongly. The advice looks at the same ones. */
     Cancelling findCancelling(const TrackStats& t, const std::array<float, numBands - 1>& crossovers, size_t band)
     {

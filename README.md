@@ -89,7 +89,7 @@ it back, and its spectrum against the album with the frequencies that the advice
 | Max compression | Multiband and Glue together never turn a band down by more than this. 2 dB by default |
 | Silence below, Shortest gap | What counts as a cut between tracks |
 
-All switches are on in a new Loudnalyzer. Each one only works on songs that need it, except the cuts, Multiband and Glue, which
+All switches for the sound are on in a new Loudnalyzer. Each one only works on songs that need it, except the cuts, Multiband and Glue, which
 work gently on all. A project saved before a switch existed keeps it off, so it sounds as it did.
 
 **Advanced** opens the rest. The defaults are meant to be left alone, and Reset brings them back.
@@ -143,6 +143,8 @@ there is no player: that mode never changes the sound.
   with the settings of this moment, so you can turn a knob and listen.
 - **C Difference** plays only what the correction changes in the sound: B without A. Hear what the compressors take away, and what
   Mono repair or Tone match add. Silence means that only the gain works there. The low and high cut are not part of it.
+- **Mono** plays A, B or C as a mono speaker does, like many phones. What gets much quieter then cancels between left and right. Compare
+  A and B in mono to hear what Mono repair does. The export stays stereo.
 - **Match volume** is on: both play equally loud, so you hear only what the correction does to the tone. Switch it off to hear
   the real difference, volume included. The export does not change.
 - As soon as the DAW plays or exports, the player is silent. It can never end up in your export.

@@ -41,6 +41,8 @@ namespace norm
         /** Instead of the corrected sound, only what it adds to and takes from the original: without its gain, and without
             the low and high cut. */
         std::atomic<bool> difference { false };
+        /** Both sides together on both speakers, as a mono speaker plays it. */
+        std::atomic<bool> mono { false };
 
         // What the corrected side does to the sound that is heard, in dB. All 0 while the original is heard.
         float getBandReduction(int band) const { return heardWork.bands[(size_t) band].load(); }
@@ -143,6 +145,6 @@ namespace norm
         // Audio thread.
         bool holding = false;                 // the oldest block in the queue is being played
         int offset = 0, heardRequest = 0;
-        float fade = 0.0f, side = 1.0f, only = 0.0f, gainA = 1.0f, gainB = 1.0f;
+        float fade = 0.0f, side = 1.0f, only = 0.0f, fold = 0.0f, gainA = 1.0f, gainB = 1.0f;
     };
 }

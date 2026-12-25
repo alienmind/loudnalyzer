@@ -594,10 +594,10 @@ namespace
         juce::MemoryBlock project;
         {
             const auto fresh = makePlugin(48000.0, 2, true);
-            auto all = fresh->player.isRecording() && fresh->player.sameLoudness && fresh->isDetailed();
+            auto all = fresh->player.isRecording() && fresh->player.sameLoudness && ! fresh->isDetailed();
             for (const auto* id : { P::edgeId, P::multibandId, P::glueId, P::peakId, P::upwardId, P::monoId, P::toneId })
                 all = all && on(*fresh, id);
-            check(all && ! on(*fresh, P::modeId), "a new plugin has every option on, Record too, and starts in Listen");
+            check(all && ! on(*fresh, P::modeId), "a new plugin has every option on, Record too, and starts in Listen, drawn without Detail");
 
             // A project from before Mono repair and Tone match.
             juce::MemoryBlock old;
@@ -1880,6 +1880,34 @@ namespace
         check(gainToDb(rest.getMagnitude(0, 0, rest.getNumSamples())) < -90.0f, "Difference: silence in a track that is not repaired");
         p->player.difference = false;
 
+        // In mono: both sides the same, and Mono repair is heard.
+        const auto inMono = [&](bool corrected)
+        {
+            p->player.corrected = corrected;
+            p->playFrom(8.0);
+            const auto x = listen(*p, 96000);
+            auto apart = 0.0f;
+            for (int i = 0; i < x.getNumSamples(); ++i)
+                apart = juce::jmax(apart, std::abs(x.getSample(0, i) - x.getSample(1, i)));
+            check(apart < 1.0e-6f, "Mono: the same on both sides");
+            Biquad::State l1, l2;
+            auto sum = 0.0;
+            for (int i = 36000; i < 84000; ++i)
+            {
+                const auto y = high.process(low.process(x.getSample(0, i), l1), l2);
+                sum += y * y;
+            }
+            return powerToDb(sum / 48000.0);
+        };
+        p->player.mono = true;
+        p->player.sameLoudness = true;
+        allocations = 0;
+        const auto originalMono = inMono(false), repairedMono = inMono(true);
+        check(allocations == 0, "no allocation in processBlock");
+        check(repairedMono > originalMono + 2.0, "and B is louder there than A where it cancels: " + juce::String(repairedMono - originalMono, 1) + " dB");
+        p->player.mono = false;
+        p->player.sameLoudness = false;
+
         // Tone match: track 2 has less in the upper middle.
         auto toned = makeAlbum(rate);
         const auto from = (int) (24.0 * rate), length = (int) (20.0 * rate);
@@ -1996,6 +2024,11 @@ namespace
             check(text.contains("Turn down") || text.contains("Control the loudest"), "and what was measured");
             check(! text.contains("nan") && ! text.contains("inf "), "every number is one");
         }
+        AlbumPlan part;
+        part.tracks.resize(3);
+        check(estimatedTracks(part).isEmpty(), "without a recording nothing is said about estimates");
+        part.tracks[0].measured = true;
+        check(estimatedTracks(part).contains("tracks 2, 3 are still"), "copied too early: the songs not measured yet are named");
         AlbumView nothing;
         check(makePdfReport(nothing, Settings(), {}).getSize() > 500, "an empty album does not crash");
     }

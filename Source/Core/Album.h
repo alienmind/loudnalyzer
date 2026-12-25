@@ -129,6 +129,9 @@ namespace norm
         float maxGainDb = 0.0f;    // no track is raised by more, see Settings
     };
 
+    /** The songs whose gain is still an estimate, while others were measured from the recording. Empty when all or none are. */
+    juce::String estimatedTracks(const AlbumPlan&);
+
     /** 0 is only wide: mono loses 3 dB of it, as of any two sounds that have nothing to do with each other. Here it loses 1.5 dB more. */
     constexpr float cancellingBelow = -0.3f;
 

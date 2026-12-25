@@ -38,7 +38,6 @@ hearing it work?
    from worse. Going after 6 dB and more is another product: services turn loud masters down again.
 4. **Mono repair by turning one channel.** When a whole band has one steady phase difference (flipped cable, delayed copy), turning it
    back repairs all of it, with no change of level and no narrower image. Needs the phase per band; the analyser only stores left times right.
-5. **A and B in mono**, a button in the player, to hear what Mono repair does without a mono speaker.
 
 ### Not planned
 

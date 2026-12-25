@@ -79,8 +79,10 @@ AlbumOverview::AlbumOverview()
     correctedButton.setTooltip("The sound as Correct the sound would export it, with the settings of this moment.");
     differenceButton.setTooltip("Only what the correction changes in the sound: B without A. Hear what the compressors take away and what Mono repair\n"
                                 "or Tone match add. Silence means that only the gain works here. The low and high cut are not part of it.");
+    monoButton.setTooltip("Plays A, B or C as a mono speaker does, like many phones and small speakers. What gets much quieter now cancels between left\n"
+                          "and right. Compare A and B here to hear what Mono repair does. The export stays stereo.");
     sameToggle.setTooltip("Off: you hear the real difference, volume included.\nOn: both play equally loud, so you hear only what the compression does to the tone.\nThe export does not change.");
-    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &differenceButton, &sameToggle })
+    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &differenceButton, &monoButton, &sameToggle })
         addChildComponent(b);
 
     inButton.setTooltip("Zooms in. The mouse wheel does it too, at the mouse. Shift and the wheel move sideways.");
@@ -170,8 +172,13 @@ void AlbumOverview::resized()
     correctedButton.setBounds(row.removeFromLeft(100));
     row.removeFromLeft(4);
     differenceButton.setBounds(row.removeFromLeft(100));
+    row.removeFromLeft(8);
+    monoButton.setBounds(row.removeFromLeft(54));
     row.removeFromLeft(12);
-    sameToggle.setBounds(row.removeFromLeft(130).reduced(0, 3));
+    // In a narrow window the text about what plays needs the room.
+    const auto narrow = row.getWidth() < 330;
+    sameToggle.setButtonText(narrow ? "Match" : "Match volume");
+    sameToggle.setBounds(row.removeFromLeft(narrow ? 84 : 130).reduced(0, 3));
     infoArea = row.withTrimmedLeft(12).withTrimmedRight(12);
 }
 
@@ -183,12 +190,13 @@ void AlbumOverview::setPlayer(const PlayerState& state)
         follow(player.seconds, state.seconds);
     player = state;
     recordToggle.setToggleState(player.recording, juce::dontSendNotification);
-    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &differenceButton, &sameToggle })
+    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &differenceButton, &monoButton, &sameToggle })
         b->setVisible(player.shown);
     playButton.setButtonText(player.playing ? "Stop" : "Play");
     playButton.setEnabled(player.playing || player.canPlay);
     correctedButton.setToggleState(player.corrected && ! player.difference, juce::dontSendNotification);
     originalButton.setToggleState(! player.corrected && ! player.difference, juce::dontSendNotification);
+    monoButton.setToggleState(player.mono, juce::dontSendNotification);
     differenceButton.setToggleState(player.difference, juce::dontSendNotification);
     repaint();
 }
@@ -798,6 +806,7 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     };
     overview.originalButton.onClick = [hear] { hear(false, false); };
     overview.correctedButton.onClick = [hear] { hear(true, false); };
+    overview.monoButton.onClick = [this] { processor.player.mono = ! processor.player.mono; updatePlayer(); };
     overview.differenceButton.onClick = [hear] { hear(true, true); };
     overview.sameToggle.onClick = [this] { processor.player.sameLoudness = overview.sameToggle.getToggleState(); };
     overview.sameToggle.setToggleState(processor.player.sameLoudness, juce::dontSendNotification);
@@ -958,6 +967,7 @@ void LoudnalyzerEditor::updatePlayer()
     s.playing = p.isPlaying();
     s.corrected = p.corrected;
     s.difference = p.difference;
+    s.mono = p.mono;
     s.seconds = s.playing ? p.getSeconds() : -1.0;
     const auto hostPlays = processor.live.playing.load();
     s.canPlay = ! hostPlays && juce::isPositiveAndBelow(selected, (int) tracks.size()) && p.has(tracks[(size_t) selected].stats.start);

@@ -373,6 +373,8 @@ namespace
             }
             y += 6.0f;
             paragraph("LUFS, LRA (loudness range) and Peak (dBTP) are of the sound as it came in. Expected is what the gain gives. Result was measured after it.", 7.0f, soft);
+            if (const auto estimated = estimatedTracks(view.album); estimated.isNotEmpty())
+                paragraph(estimated, 8.0f, orange, true);
             y += 12.0f;
         }
 

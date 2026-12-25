@@ -22,12 +22,12 @@ public:
 
     struct PlayerState
     {
-        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true, difference = false;
+        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true, difference = false, mono = false;
         double seconds = -1.0;
         juce::String info;
         bool operator==(const PlayerState& o) const
         {
-            return std::tie(recording, shown, playing, canPlay, corrected, difference, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.difference, o.seconds, o.info);
+            return std::tie(recording, shown, playing, canPlay, corrected, difference, mono, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.difference, o.mono, o.seconds, o.info);
         }
     };
     void setPlayer(const PlayerState&);
@@ -46,7 +46,7 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     juce::ToggleButton recordToggle { "Record" }, sameToggle { "Match volume" };
-    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" }, differenceButton { "C  Difference" };
+    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" }, differenceButton { "C  Difference" }, monoButton { "Mono" };
 
 private:
     static constexpr float edge = 14.0f;

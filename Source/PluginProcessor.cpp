@@ -102,7 +102,6 @@ LoudnalyzerProcessor::LoudnalyzerProcessor()
       parameters(*this, nullptr, "Loudnalyzer", createLayout())
 {
     mode = parameters.getRawParameterValue(modeId);
-    parameters.state.setProperty(detailProperty, true, nullptr);
     parameters.state.setProperty(recordProperty, true, nullptr);
     loadOptions();
     player.setRecording(parameters.state[recordProperty]);
@@ -632,6 +631,8 @@ juce::String LoudnalyzerProcessor::getReport() const
              << "\t" << (i < v->notes.tracks.size() ? listed(v->notes.tracks[i]) : juce::String())
              << "\t" << listed(p.advice) << "\n";
     }
+    if (const auto estimated = estimatedTracks(v->album); estimated.isNotEmpty())
+        text << "\n" << estimated << "\n";
     if (! v->album.advice.empty())
         text << "\nWhole album, measured\n" << listed(v->album.advice) << "\n";
     if (v->notes.album.isNotEmpty())

@@ -184,6 +184,7 @@ namespace norm
         const auto louder = sameLoudness.load(std::memory_order_relaxed) ? change.load(std::memory_order_relaxed) : 0.0f;
         const auto wantedA = dbToGain(juce::jmin(0.0f, louder)), wantedB = dbToGain(juce::jmin(0.0f, -louder));
         const auto wantedOnly = difference.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedFold = mono.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         const auto wantedSide = wantedOnly > 0.0f || corrected.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
         for (int i = 0; i < numSamples; ++i)
@@ -220,6 +221,7 @@ namespace norm
                     fade = 0.0f;
                     side = wantedSide;
                     only = wantedOnly;
+                    fold = wantedFold;
                     gainA = wantedA;
                     gainB = wantedB;
                 }
@@ -236,12 +238,20 @@ namespace norm
             fade = juce::jlimit(0.0f, 1.0f, fade + (playing.load(std::memory_order_relaxed) ? step : -step));
             side += speed * (wantedSide - side);
             only += speed * (wantedOnly - only);
+            fold += speed * (wantedFold - fold);
             gainA += speed * (wantedA - gainA);
             gainB += speed * (wantedB - gainB);
+            float sound[2];
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const auto a = block.a[ch][offset] * gainA, b = (block.b[ch][offset] + only * (block.c[ch][offset] - block.b[ch][offset])) * gainB;
+                sound[ch] = a + side * (b - a);
+            }
+            const auto middle = channels > 1 ? 0.5f * (sound[0] + sound[1]) : sound[0];
             for (int ch = 0; ch < channels; ++ch)
             {
-                const auto a = block.a[juce::jmin(ch, 1)][offset] * gainA, b = (block.b[juce::jmin(ch, 1)][offset] + only * (block.c[juce::jmin(ch, 1)][offset] - block.b[juce::jmin(ch, 1)][offset])) * gainB;
-                data[ch][i] += fade * (a + side * (b - a) - data[ch][i]);
+                const auto now = sound[juce::jmin(ch, 1)];
+                data[ch][i] += fade * (now + fold * (middle - now) - data[ch][i]);
             }
             heard.store((double) (block.position + offset) / sampleRate, std::memory_order_relaxed);
             ++offset;
