@@ -8,13 +8,13 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Loudnalyzer VERSION 0.2.0 LANGUAGES C CXX)
+project(Loudnalyzer VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # JUCE 8 needs Windows 10. JUCE 7 still runs on Windows 7, and the plugin code compiles with both.
-option(LOUDNALYZER_WINDOWS7 "Build with JUCE 7 for Windows 7 and later, VST3 only" OFF)
+option(LOUDNALYZER_WINDOWS7 "Build with JUCE 7 for Windows 7 and later, VST3 and VST2" OFF)
 if(LOUDNALYZER_WINDOWS7)
     set(LOUDNALYZER_JUCE_TAG 7.0.12)
     # From 14.50 on, the Microsoft compiler no longer supports Windows 7 as a target.
@@ -33,6 +33,21 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
+
+# JUCE needs the headers of VST2, which Steinberg no longer gives out. These were written without them and are under
+# GPLv3, which goes together with the AGPLv3 of JUCE 8 and the GPLv3 of JUCE 7. Never add Steinberg's own.
+if(WIN32)
+    FetchContent_Declare(
+        fst
+        GIT_REPOSITORY https://git.iem.at/zmoelnig/FST.git
+        GIT_TAG 647af068765b75867e3a28b4dd8991ab9ed47f7c
+        SOURCE_SUBDIR none
+    )
+    FetchContent_MakeAvailable(fst)
+    set(LOUDNALYZER_VST2_HEADERS ${CMAKE_BINARY_DIR}/vst2)
+    file(COPY ${fst_SOURCE_DIR}/fst/ DESTINATION ${LOUDNALYZER_VST2_HEADERS}/pluginterfaces/vst2.x)
+    juce_set_vst2_sdk_path(${LOUDNALYZER_VST2_HEADERS})
+endif()
 
 # Writes the MP3 files. LGPL. It brings no CMake files, so its library is built here.
 if(POLICY CMP0135)
@@ -63,8 +78,10 @@ option(LOUDNALYZER_BUILD_TESTS "Build the LoudnalyzerTests console app" ON)
 # tested in Pro Tools, and not PACE-signed, so it loads only in Pro Tools Developer.
 if(APPLE)
     set(LOUDNALYZER_FORMATS VST3 AU AAX)
-elseif(WIN32 AND NOT LOUDNALYZER_WINDOWS7)
-    set(LOUDNALYZER_FORMATS VST3 AAX)
+elseif(LOUDNALYZER_WINDOWS7)
+    set(LOUDNALYZER_FORMATS VST3 VST)
+elseif(WIN32)
+    set(LOUDNALYZER_FORMATS VST3 VST AAX)
 else()
     set(LOUDNALYZER_FORMATS VST3)
 endif()
@@ -164,4 +181,11 @@ if(LOUDNALYZER_BUILD_TESTS)
     target_compile_definitions(LoudnalyzerTests PRIVATE
         $<TARGET_PROPERTY:Loudnalyzer,COMPILE_DEFINITIONS>)
     target_link_libraries(LoudnalyzerTests PRIVATE Loudnalyzer)
+
+    # Loads the finished DLL.
+    if(WIN32)
+        add_executable(LoudnalyzerVst2Load tests/Vst2Load.cpp)
+        target_include_directories(LoudnalyzerVst2Load PRIVATE ${LOUDNALYZER_VST2_HEADERS})
+        target_link_libraries(LoudnalyzerVst2Load PRIVATE user32)
+    endif()
 endif()

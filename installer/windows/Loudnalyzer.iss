@@ -1,8 +1,8 @@
 ; Loudnalyzer installer for Windows (Inno Setup 6.3 or later).
 ;
 ; Build from the repo root after building the plugins:
-;   iscc /DAppVersion=0.1.0 installer\windows\Loudnalyzer.iss
-; Optional: /DArtDir=<folder with VST3\ and AAX\>  /DOutDir=<output folder>
+;   iscc /DAppVersion=0.2.1 installer\windows\Loudnalyzer.iss
+; Optional: /DArtDir=<folder with VST3\, VST\ and AAX\>  /DOutDir=<output folder>
 ;
 ; Each component is compiled in only if its artefact exists, so a build with only the VST3
 ; gives an installer with only the VST3. The VST3 is required.
@@ -21,10 +21,14 @@
 #endif
 
 #define Vst3Bundle ArtDir + "\VST3\Loudnalyzer.vst3"
+#define Vst2File   ArtDir + "\VST\Loudnalyzer.dll"
 #define AaxBundle  ArtDir + "\AAX\Loudnalyzer.aaxplugin"
 
 #if !FileExists(Vst3Bundle + "\Contents\x86_64-win\Loudnalyzer.vst3")
   #error VST3 not found. Build Loudnalyzer_VST3 first, or pass /DArtDir=...
+#endif
+#if FileExists(Vst2File)
+  #define HaveVst2
 #endif
 ; An AAX folder that holds only desktop.ini is a failed or partial build: leave AAX out.
 #if FileExists(AaxBundle + "\Contents\x64\Loudnalyzer.aaxplugin")
@@ -67,6 +71,9 @@ Name: "custom"; Description: "Custom"; Flags: iscustom
 
 [Components]
 Name: "vst3"; Description: "VST3 plugin"; Types: custom
+#ifdef HaveVst2
+Name: "vst2"; Description: "VST2 plugin, only for DAWs without VST3 (projects do not move between VST2 and VST3)"
+#endif
 #ifdef HaveAax
 Name: "aax"; Description: "AAX plugin (EXPERIMENTAL: never tested in Pro Tools, unsigned, loads only in Pro Tools Developer)"; Check: IsAdminInstallMode
 #endif
@@ -74,6 +81,9 @@ Name: "aax"; Description: "AAX plugin (EXPERIMENTAL: never tested in Pro Tools, 
 [Files]
 ; The whole bundle folder, not only the inner .vst3 file: hosts need Contents\Resources too.
 Source: "{#Vst3Bundle}\*"; DestDir: "{code:GetVst3Dir}\Loudnalyzer.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef HaveVst2
+Source: "{#Vst2File}"; DestDir: "{code:GetVst2Dir}"; Components: vst2; Flags: ignoreversion
+#endif
 #ifdef HaveAax
 Source: "{#AaxBundle}\*"; DestDir: "{code:GetAaxDir}\Loudnalyzer.aaxplugin"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
@@ -81,6 +91,7 @@ Source: "{#AaxBundle}\*"; DestDir: "{code:GetAaxDir}\Loudnalyzer.aaxplugin"; Com
 [Code]
 var
   PluginDirPage: TInputDirWizardPage;
+  Vst2Row, AaxRow: Integer;   // on that page
 
 // Some DAWs scan only the all-users folder: the page text says to add this one by hand.
 function DefaultVst3Dir(): String;
@@ -89,6 +100,15 @@ begin
     Result := ExpandConstant('{commoncf64}\VST3')
   else
     Result := ExpandConstant('{usercf}\VST3');
+end;
+
+// VST2 has no fixed folder: this is the one most DAWs look in.
+function DefaultVst2Dir(): String;
+begin
+  if IsAdminInstallMode then
+    Result := ExpandConstant('{commonpf64}\VstPlugins')
+  else
+    Result := ExpandConstant('{localappdata}\Programs\VstPlugins');
 end;
 
 procedure InitializeWizard;
@@ -100,9 +120,13 @@ begin
     False, '');
   PluginDirPage.Add('VST3 folder:');
   PluginDirPage.Values[0] := GetPreviousData('Vst3Dir', DefaultVst3Dir());
+#ifdef HaveVst2
+  Vst2Row := PluginDirPage.Add('VST2 folder, the one your DAW scans:');
+  PluginDirPage.Values[Vst2Row] := GetPreviousData('Vst2Dir', DefaultVst2Dir());
+#endif
 #ifdef HaveAax
-  PluginDirPage.Add('AAX folder (experimental):');
-  PluginDirPage.Values[1] := GetPreviousData('AaxDir', ExpandConstant('{commoncf64}\Avid\Audio\Plug-Ins'));
+  AaxRow := PluginDirPage.Add('AAX folder (experimental):');
+  PluginDirPage.Values[AaxRow] := GetPreviousData('AaxDir', ExpandConstant('{commoncf64}\Avid\Audio\Plug-Ins'));
 #endif
 end;
 
@@ -110,13 +134,7 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
   if PageID = PluginDirPage.ID then
-  begin
-#ifdef HaveAax
-    Result := not (WizardIsComponentSelected('vst3') or WizardIsComponentSelected('aax'));
-#else
-    Result := not WizardIsComponentSelected('vst3');
-#endif
-  end;
+    Result := WizardSelectedComponents(False) = '';
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -125,9 +143,13 @@ begin
   begin
     PluginDirPage.Edits[0].Enabled := WizardIsComponentSelected('vst3');
     PluginDirPage.Buttons[0].Enabled := WizardIsComponentSelected('vst3');
+#ifdef HaveVst2
+    PluginDirPage.Edits[Vst2Row].Enabled := WizardIsComponentSelected('vst2');
+    PluginDirPage.Buttons[Vst2Row].Enabled := WizardIsComponentSelected('vst2');
+#endif
 #ifdef HaveAax
-    PluginDirPage.Edits[1].Enabled := WizardIsComponentSelected('aax');
-    PluginDirPage.Buttons[1].Enabled := WizardIsComponentSelected('aax');
+    PluginDirPage.Edits[AaxRow].Enabled := WizardIsComponentSelected('aax');
+    PluginDirPage.Buttons[AaxRow].Enabled := WizardIsComponentSelected('aax');
 #endif
   end;
 end;
@@ -137,10 +159,17 @@ begin
   Result := PluginDirPage.Values[0];
 end;
 
+#ifdef HaveVst2
+function GetVst2Dir(Param: String): String;
+begin
+  Result := PluginDirPage.Values[Vst2Row];
+end;
+#endif
+
 #ifdef HaveAax
 function GetAaxDir(Param: String): String;
 begin
-  Result := PluginDirPage.Values[1];
+  Result := PluginDirPage.Values[AaxRow];
 end;
 #endif
 
@@ -148,7 +177,10 @@ end;
 procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
   SetPreviousData(PreviousDataKey, 'Vst3Dir', PluginDirPage.Values[0]);
+#ifdef HaveVst2
+  SetPreviousData(PreviousDataKey, 'Vst2Dir', PluginDirPage.Values[Vst2Row]);
+#endif
 #ifdef HaveAax
-  SetPreviousData(PreviousDataKey, 'AaxDir', PluginDirPage.Values[1]);
+  SetPreviousData(PreviousDataKey, 'AaxDir', PluginDirPage.Values[AaxRow]);
 #endif
 end;

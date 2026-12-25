@@ -19,6 +19,11 @@ Only open work. What is built is in `ARCHITECTURE.md`.
 - Run the AU and VST3 on a Mac, in a DAW, and the installer. So far only the automatic checks on GitHub ran.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
+- v0.1.1-beta1 is for Windows 7 only and a VST2, for that user. The DLL passes a load test on Windows 11, which shares its
+  header with the plugin. Still to see: a real DAW, and FL Studio on Windows 7. If the VST3 did not load because Windows 7 lacks
+  something, the VST2 will not load either: the report tells.
+- VST2 is in every Windows download since 0.2.1. Try it in a DAW: load, sound, window, a saved project, and the installer with it ticked.
+  When it is released, add it to the formats in `ABOUT.md`.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.

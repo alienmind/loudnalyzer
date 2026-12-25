@@ -15,7 +15,7 @@ and you can compare original and corrected at the same volume.
 It is not a full mastering suite: there is no EQ to turn by hand, and it does not take part in the loudness war. Start
 from mixes you already like.
 
-Status: 0.2.0. In a DAW it was only tried on Windows: the macOS version passes the automatic checks, no more. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
+Status: 0.2.1. In a DAW it was only tried on Windows: the macOS version passes the automatic checks, no more. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
 
 ## Using it
@@ -224,8 +224,8 @@ Not planned: saturation, widening, or making things as loud as possible. Details
 Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/latest/download/loudnalyzer-diagnose.cmd)
 and double click it. It checks whether the plugin is in the right folder, is the right version, and
 loads on this computer, and looks at what FL Studio found. It writes `Loudnalyzer-report.txt` to the
-desktop. It changes nothing and sends nothing. The report names the other VST3 plugins and holds no
-user or computer name: read it before you send it.
+desktop. It changes nothing and sends nothing. The report holds no user or
+computer name: read it before you send it.
 
 ## Building
 
@@ -236,26 +236,34 @@ Windows:
 
 ```
 cmake -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AAX --target LoudnalyzerTests
+cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target Loudnalyzer_AAX --target LoudnalyzerTests
 ```
 
-For a 32 bit DAW, the VST3 only. It needs Windows 10 or later too, like JUCE 8:
+For a 32 bit DAW, VST3 and VST2. It needs Windows 10 or later too, like JUCE 8:
 
 ```
 cmake -B build-x86 -G "Visual Studio 18 2026" -A Win32
-cmake --build build-x86 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
+cmake --build build-x86 --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target LoudnalyzerTests
 ```
 
-For Windows 7 and 8 the same code is built with JUCE 7.0.12, the VST3 only. This needs Visual Studio
+For Windows 7 and 8 the same code is built with JUCE 7.0.12, as a VST3 and a VST2. This needs Visual Studio
 2022: the 2026 compiler no longer supports Windows 7. Use `-A Win32` for a 32 bit DAW.
 
 ```
 cmake -B build-win7 -G "Visual Studio 17 2022" -A x64 -DLOUDNALYZER_WINDOWS7=ON
-cmake --build build-win7 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
+cmake --build build-win7 --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
 ```
 
-Both versions are the same plugin for a DAW, so a project opens with either. Install only one of them
-on a computer. The Windows 7 version has not been tried on a real Windows 7 yet.
+The VST3 is the same plugin for a DAW as the one for Windows 10, so a project opens with either.
+The Windows 7 version has not been tried on a real Windows 7 yet.
+
+The VST2, in all Windows builds, is for DAWs that do
+not find the VST3: copy `Loudnalyzer.dll` into the VST folder of the DAW. A DAW sees VST2 and VST3 as two plugins, and a project
+saved with one does not open with the other, so install only one of them.
+It passes a load test and has not been tried in a DAW yet.
+
+VST2 needs headers that Steinberg no longer gives out. The build downloads [FST](https://git.iem.at/zmoelnig/FST), written
+without them, under GPLv3.
 
 macOS, universal (Apple Silicon and Intel) for 10.13 and later:
 
@@ -291,4 +299,4 @@ How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TOD
 
 [MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). MP3 files are written with
 [LAME](https://lame.sourceforge.io) 3.100, unchanged, under the LGPL. JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
-obligations. The Windows 7 version uses JUCE 7 under GPLv3, so its binaries are under GPLv3.
+obligations. The Windows VST2 uses FST under GPLv3. The Windows 7 version uses JUCE 7 under GPLv3, so its binaries are under GPLv3.
