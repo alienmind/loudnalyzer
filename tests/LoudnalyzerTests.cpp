@@ -1467,9 +1467,60 @@ namespace
         return gainToDb(best);
     }
 
+    /** More than the disk can take at once: a second with a hole must not count as recorded. */
+    void testRecordingHoles()
+    {
+        constexpr double rate = 48000.0;
+        constexpr int size = 240, seconds = 400;   // 200 blocks a second
+        Player player;
+        player.prepare(rate, 2);
+        player.setRecording(true);
+        const auto level = [](juce::int64 at) { return 0.1f + 0.0001f * (float) (at % 7919); };
+        Audio block(2, size);
+        const auto record = [&](int from, int to, bool waiting)
+        {
+            for (juce::int64 at = (juce::int64) (from * rate); at < (juce::int64) (to * rate); at += size)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < size; ++i)
+                        block.setSample(ch, i, level(at + i));
+                player.capture(block.getArrayOfReadPointers(), 2, size, at);
+                if (waiting && at % (juce::int64) (10 * rate) == 0)
+                    waitFor([&] { return ! player.isBusy(); });
+            }
+            player.cut();   // the host stops
+            waitFor([&] { return ! player.isBusy(); });
+        };
+        const auto wrong = [&]
+        {
+            auto count = 0;
+            std::vector<float> frames;
+            for (int s = 0; s < seconds; ++s)
+            {
+                if (! player.has(s + 0.5))
+                    continue;
+                auto good = player.readSecond(s, frames);
+                for (int i = 0; i < (int) rate && good; ++i)
+                    good = std::abs(frames[(size_t) i * 2] - level((juce::int64) (s * rate) + i)) < 1.0e-5f;
+                count += good ? 0 : 1;
+            }
+            return count;
+        };
+        record(0, seconds, false);
+        auto missing = 0;
+        for (int s = 0; s < seconds; ++s)
+            missing += player.has(s + 0.5) ? 0 : 1;
+        check(player.getProblem() == Player::Problem::tooSlow && missing > 0 && ! player.hasAll(0.0, seconds), "too fast for the disk: " + juce::String(missing) + " of " + juce::String(seconds) + " s are missing");
+        check(wrong() == 0, "no second with a hole counts as recorded: " + juce::String(wrong()));
+        record(0, seconds, true);
+        check(player.hasAll(0.0, seconds) && wrong() == 0, "played again: all there");
+        check(player.getProblem() == Player::Problem::none, "and the warning is gone");
+    }
+
     void testPlayer()
     {
         std::cout << "Player" << std::endl;
+        testRecordingHoles();
         constexpr double rate = 48000.0;
         const auto album = makeAlbum(rate);
         auto p = makePlugin(rate);

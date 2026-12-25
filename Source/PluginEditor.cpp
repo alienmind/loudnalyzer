@@ -1094,7 +1094,7 @@ void LoudnalyzerEditor::updatePlayer()
     else if (p.getProblem() == Player::Problem::diskFull)
         s.info = "The disk is nearly full: recording stopped.";
     else if (p.getProblem() == Player::Problem::tooSlow)
-        s.info = "Some sound is missing: the disk was too slow.";
+        s.info = "Some sound is missing: the disk was too slow. Play those songs again.";
     else if (hostPlays)
         s.info = applying ? "Stop the DAW to compare." : "Recording the original sound.";
     else if (! applying)
