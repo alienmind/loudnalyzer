@@ -15,6 +15,8 @@ it. Every track keeps its own dynamics.
 
 Testing is limited to Windows for now.
 
+<iframe src="https://www.youtube-nocookie.com/embed/b2PZzhNrTwg" title="Loudnalyzer in one minute" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
+
 ## How it works
 
 1. **Listen**: play the album from start to end. The audio is not changed. Tracks are told apart

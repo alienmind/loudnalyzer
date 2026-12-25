@@ -2,6 +2,8 @@
 
 ![Loudnalyzer](doc/logo.jpg)
 
+[Watch the video](https://youtu.be/b2PZzhNrTwg) (one minute)
+
 **Gentle mastering for whole albums.** Loudnalyzer brings your songs to a comparable loudness, keeps
 peaks under the ceiling and tidies the sound lightly, while leaving the dynamics of each song as intact
 as possible. VST3, AU and AAX.
