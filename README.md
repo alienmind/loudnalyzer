@@ -158,6 +158,12 @@ by how much, which band is too strong or weak against the album and which track 
 which frequencies cancel in mono and when, balance, tracks that are already dense, and noise that a large gain brings up.
 A difference of 8 dB or more is usually style, so there it asks once for the whole album instead of telling you to change it.
 
+The list has three parts. **To fix**: do this in the mix. **To check by ear**: a question, leave it if you like what you hear.
+**What the plugin does**: nothing to do for you.
+
+Measured an album that Loudnalyzer already exported? When its tracks are at the target, or under it with their peaks at the ceiling, the
+window says that the **album looks finished**. Do not correct it again: that processes the sound twice. To change something, go back to the mix.
+
 Times count from the start of the track, wherever it lies on the timeline. The timeline position is
 next to them. **Click a time**, in the advice or in the table, to go there: the graph zooms in and marks the place, and in
 2 Correct the sound it plays from two seconds before. It cannot move the play head of the DAW. While you play or export in Listen, the window goes to the track being measured and shows

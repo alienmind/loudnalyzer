@@ -134,6 +134,10 @@ that measurements came in during the last second, because some hosts just stop c
   hum from a bass note.
 - **Mono**: correlation under -0.3 all through is a phase fault. Only for some seconds, it is a place to listen to in mono.
 - **Noise**: the quiet parts get 8 dB louder or more, upward compression included.
+- **Finished** (`AlbumPlan::finished`): every track within 0.5 dB of the target, or under it with its peak within 0.2 dB of the ceiling, and at
+  least half of them at the target. Then nothing is said about what a second correction would do. It only changes words, never a gain.
+
+`Advice::kind` sorts the list: to fix, to check by ear, what the plugin does. Notes of an AI have none.
 
 `Ai/Engineer` sends the same facts, with these findings in them, so an AI that agrees is no second opinion. OpenAI itself gets them through
 its Responses API, with `store: false` because it keeps requests otherwise. All others get an OpenAI compatible

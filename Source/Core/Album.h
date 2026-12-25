@@ -6,11 +6,16 @@
 namespace norm
 {
     enum class Priority { high, medium, low };
+    /** What the reader has to do with it, in the order of the list. none: no heading, as for the notes of an AI. */
+    enum class Kind { none, fix, check, does };
+    /** "To fix", "To check by ear", "What the plugin does". Empty for none. */
+    const char* kindName(Kind);
 
     /** One thing to do, and the measurement behind it. */
     struct Advice
     {
         Priority priority = Priority::medium;
+        Kind kind = Kind::none;
         juce::String where;      // time in the song, or empty for the whole track
         juce::String action, why;
         double hz = 0.0;        // what to look at in the spectrum, 0: nothing there
@@ -122,6 +127,7 @@ namespace norm
     {
         std::vector<Proposal> tracks;
         std::vector<Advice> advice;    // about the album as a whole, often empty
+        bool finished = false;         // measured like an export of this plugin: at the target, or stopped by the ceiling
         Plan plan;
         std::array<float, numThirds> spectrumDb {};    // album average, loudness removed
         float commonLufs = 0.0f;   // loudest target that every track reaches under the ceiling

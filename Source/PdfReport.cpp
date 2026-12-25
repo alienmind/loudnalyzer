@@ -425,8 +425,16 @@ namespace
 
         void advice(const std::vector<Advice>& list)
         {
+            auto kind = Kind::none;
             for (const auto& a : list)
             {
+                if (a.kind != kind)
+                {
+                    need(42.0f);
+                    y += 14.0f;
+                    pdf.text(kindName(a.kind), left, y - 2.0f, 8.0f, soft, true);
+                }
+                kind = a.kind;
                 need(26.0f);
                 y += 3.0f;
                 pdf.fill(left, y + 3.0f, 4.0f, 4.0f, a.priority == Priority::high ? alarm : a.priority == Priority::medium ? orange : paleBlue);

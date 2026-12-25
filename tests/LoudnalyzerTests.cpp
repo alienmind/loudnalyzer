@@ -931,6 +931,57 @@ namespace
             check(! mentions(c, "High band is"), "and not called too much");
             check(mentions(b, "hiss") && ! mentions(a, "hiss"), "a large gain: listen for noise");
             check(mentions(b, "sits here too (50 Hz)"), "a tone at 50 Hz may be hum");
+            const auto inOrder = [](const Proposal& t) { return std::is_sorted(t.advice.begin(), t.advice.end(), [](const Advice& x, const Advice& y) { return x.kind < y.kind; }); };
+            b.toneDb[0] = -2.0f;
+            b.peakSeconds = 2;
+            addAdvice(made, s, -1.0);
+            check(b.advice.front().kind == Kind::fix && b.advice.back().kind == Kind::does && inOrder(a) && inOrder(b) && inOrder(c), "first what to fix, then what to check, last what the plugin does");
+            check(! made.finished, "mixes are not finished");
+
+            // The same as an export: two at the target, one stopped by its peaks.
+            made.usedTarget = s.targetLufs;
+            for (auto& t : made.tracks)
+            {
+                t.stats.lufs = s.targetLufs;
+                t.stats.truePeakDb = s.ceilingDb;
+            }
+            a.stats.lufs = s.targetLufs - 1.8f;
+            addAdvice(made, s, -1.0);
+            check(made.finished && made.advice.front().action.startsWith("This album looks finished") && made.advice.front().why.contains("Only track 1 is quieter"), "an export that comes back is finished");
+            for (const auto& t : made.tracks)
+                check(std::none_of(t.advice.begin(), t.advice.end(), [](const Advice& x) { return x.kind == Kind::does || x.kind == Kind::fix; }), "nothing about a second correction");
+            check(! mentions(b, "Tone match") && ! mentions(b, "Cut about") && mentions(b, "Only if you hear it, cut about"), "a difference in tone is a question");
+            addAdvice(made, s, 500.0);
+            check(! made.finished, "not said while the album still comes in");
+            c.stats.truePeakDb = s.ceilingDb - 3.0f;
+            c.stats.lufs = s.targetLufs - 2.0f;
+            addAdvice(made, s, -1.0);
+            check(! made.finished, "a track with room left: not finished");
+            for (auto& t : made.tracks)
+            {
+                t.stats.lufs = s.targetLufs - 4.0f;
+                t.stats.truePeakDb = s.ceilingDb;
+            }
+            addAdvice(made, s, -1.0);
+            check(! made.finished, "peaks at the ceiling alone: not finished");
+        }
+
+        // The whole way: correct, and measure what comes out like a new album.
+        {
+            auto first = makePlugin(rate);
+            set(*first, LoudnalyzerProcessor::targetId, -22.0f);
+            play(*first, album);
+            check(! first->getView()->album.finished, "the mix is not finished");
+            set(*first, LoudnalyzerProcessor::modeId, 1.0f);
+            const auto exported = play(*first, album);
+            auto second = makePlugin(rate);
+            set(*second, LoudnalyzerProcessor::targetId, -22.0f);
+            play(*second, exported);
+            for (const auto& t : second->getView()->album.tracks)
+                std::cout << "    exported: " << t.stats.lufs << " LUFS, " << t.stats.truePeakDb << " dBTP" << std::endl;
+            check(second->getView()->album.finished, "its export is");
+            const auto text = second->getReport();
+            check(text.contains("This album looks finished") && ! text.contains("WHAT THE PLUGIN DOES"), "and the report says so");
         }
 
         auto q = makePlugin(rate);
@@ -1356,6 +1407,22 @@ namespace
         return done();
     }
 
+    bool allMeasured(const LoudnalyzerProcessor& p)
+    {
+        const auto v = p.getView();
+        return ! v->album.tracks.empty() && std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; });
+    }
+
+    /** Songs are measured one by one at low priority: on a busy computer that takes long. Says so, to tell slow from stuck. */
+    bool waitForLevels(const LoudnalyzerProcessor& p)
+    {
+        const auto start = juce::Time::getMillisecondCounter();
+        for (int tries = 0; tries < 3 && ! waitFor([&] { return allMeasured(p); }); ++tries) {}
+        if (const auto taken = juce::Time::getMillisecondCounter() - start; taken > 10000)
+            std::cout << "    measuring the levels took " << taken / 1000 << " s" << std::endl;
+        return allMeasured(p);
+    }
+
     /** What comes out while the host is stopped, at the pace of a sound card or a little faster. */
     Audio listen(LoudnalyzerProcessor& p, int samples, int channels = 2)
     {
@@ -1423,7 +1490,7 @@ namespace
         const auto firstFile = p->player.getFile();
 
         // What Correct the sound would give, from another plugin with the same measurements, those of the recording too.
-        check(waitFor([&] { const auto v = p->getView(); return std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; }); }), "and its levels measured");
+        check(waitForLevels(*p), "and its levels measured");
         juce::MemoryBlock measured;
         p->getStateInformation(measured);
         auto q = makePlugin(rate);
@@ -1488,7 +1555,7 @@ namespace
         set(*p, LoudnalyzerProcessor::multibandId, 1.0f);
         p->update(true);
         // The gain moves once more when the levels are known, so not while the meters are read.
-        waitFor([&] { const auto v = p->getView(); return std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; }); });
+        waitForLevels(*p);
         const auto before = measurements();
         p->player.sameLoudness = false;
         p->player.corrected = true;
@@ -1601,7 +1668,7 @@ namespace
             // The same through the host.
             set(*p, LoudnalyzerProcessor::modeId, 1.0f);
             // Both need the same gains, so not one before the levels are measured and one after.
-            waitFor([&] { const auto v = p->getView(); return std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; }); });
+            waitForLevels(*p);
             const auto exported = play(*p, album);
             const auto latency = p->getLatencySamples();
             const auto view = p->getView();
@@ -1670,12 +1737,6 @@ namespace
         return p.player.hasAll(0.0, end);
     }
 
-    bool allMeasured(const LoudnalyzerProcessor& p)
-    {
-        const auto v = p.getView();
-        return ! v->album.tracks.empty() && std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; });
-    }
-
     void testSongs()
     {
         std::cout << "Levels from the recording, and songs left alone" << std::endl;
@@ -1689,7 +1750,7 @@ namespace
         play(*p, album);
         const auto estimate = p->getView()->album.tracks;
         check(estimate.size() == 3 && ! estimate[0].measured, "without a recording it is an estimate");
-        check(recordAll(*p, album) && waitFor([&] { return allMeasured(*p); }), "with one the levels are measured");
+        check(recordAll(*p, album) && waitForLevels(*p), "with one the levels are measured");
         check(p->getView()->album.tracks[0].maxGainDb > estimate[0].maxGainDb + 1.0f, "less rumble leaves room for more gain: "
               + juce::String(p->getView()->album.tracks[0].maxGainDb, 1) + " dB, estimated " + juce::String(estimate[0].maxGainDb, 1));
 
@@ -1733,7 +1794,7 @@ namespace
         };
         set(*p, LoudnalyzerProcessor::targetId, -20.0f);
         set(*p, LoudnalyzerProcessor::glueId, 1.0f);
-        waitFor([&] { return allMeasured(*p); });
+        waitForLevels(*p);
         p->player.corrected = true;
         const auto corrected = loudness(55.0);
         p->player.difference = true;
@@ -1754,7 +1815,7 @@ namespace
         set(*p, LoudnalyzerProcessor::upwardId, 1.0f);
         set(*p, LoudnalyzerProcessor::targetId, -8.0f);
         p->setGainOnly(p->getView()->album.tracks[1].stats, true);
-        waitFor([&] { return allMeasured(*p); });
+        waitForLevels(*p);
         allocations = 0;
         const auto out = play(*p, album);
         const auto t = p->getView()->album.tracks[1];
@@ -1873,7 +1934,7 @@ namespace
         set(*p, LoudnalyzerProcessor::modeId, 0.0f);
         check(recordAll(*p, album), "recorded");
         set(*p, LoudnalyzerProcessor::modeId, 1.0f);
-        waitFor([&] { return allMeasured(*p); });
+        waitForLevels(*p);
         p->player.difference = true;
         p->playFrom(55.0);
         const auto rest = listen(*p, 48000);
@@ -1957,7 +2018,7 @@ namespace
         ai::Notes notes;
         notes.album = juce::String(juce::CharPointer_UTF8("A coherent album \xe2\x80\x93 the third track is darker (by design?). Play it on a small speaker \\ phone."));
         notes.tracks.resize(3);
-        notes.tracks[1].push_back({ Priority::high, "0:12", "Turn the snare down by 2 dB", "It is the highest peak of the album." });
+        notes.tracks[1].push_back({ Priority::high, Kind::none, "0:12", "Turn the snare down by 2 dB", "It is the highest peak of the album." });
         return notes;
     }
 
@@ -2290,6 +2351,14 @@ namespace
         {
             p->setDetailed(true);
             run(*p, sine(48000.0, 0.1, 100.0, 0.0f), 71.0, 60.0);
+        }
+        else if (extra == "finished")
+        {
+            set(*p, LoudnalyzerProcessor::targetId, -22.0f);
+            const auto exported = play(*p, album);
+            p->clearAlbum();
+            set(*p, LoudnalyzerProcessor::modeId, 0.0f);
+            play(*p, exported);
         }
         else if (extra == "zoom")
         {

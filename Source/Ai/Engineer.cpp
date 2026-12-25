@@ -177,7 +177,7 @@ namespace ai
             albumFindings.add(a.action + ". " + a.why);
 
         const auto facts = object({ { "target", object({ { "lufs", number(settings.targetLufs) }, { "ceiling", number(settings.ceilingDb) } }) },
-                                    { "album", object({ { "tracks", (int) album.tracks.size() }, { "reachableLufs", number(album.commonLufs) }, { "findings", albumFindings } }) },
+                                    { "album", object({ { "tracks", (int) album.tracks.size() }, { "reachableLufs", number(album.commonLufs) }, { "finished", album.finished }, { "findings", albumFindings } }) },
                                     { "tracks", tracks } });
         return juce::JSON::toString(facts, juce::JSON::FormatOptions().withSpacing(juce::JSON::Spacing::none).withMaxDecimalPlaces(2));
     }

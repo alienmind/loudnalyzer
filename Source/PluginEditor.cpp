@@ -1185,7 +1185,9 @@ void LoudnalyzerEditor::goTo(double from, double to)
 juce::String LoudnalyzerEditor::recommendationOf(int row) const
 {
     const auto& list = hasNotes(row) ? view->notes.tracks[(size_t) row] : view->album.tracks[(size_t) row].advice;
-    return (hasNotes(row) ? "AI: " : "") + list.front().action + (list.size() > 1 ? "  (+" + juce::String((int) list.size() - 1) + ")" : juce::String());
+    // What the plugin does by itself is nothing to do for the reader.
+    const auto more = std::count_if(list.begin() + 1, list.end(), [](const Advice& a) { return a.kind != Kind::does; });
+    return (hasNotes(row) ? "AI: " : "") + list.front().action + (more > 0 ? "  (+" + juce::String((int) more) + ")" : juce::String());
 }
 
 /** Everything known about the selected track: the AI's notes when there are any, then what the
@@ -1219,8 +1221,12 @@ void LoudnalyzerEditor::showAdvice()
     };
     const auto addList = [&](const std::vector<Advice>& list)
     {
+        auto kind = Kind::none;
         for (const auto& a : list)
         {
+            if (a.kind != kind)
+                add(juce::String(kindName(a.kind)).toUpperCase(), dim, true);
+            kind = a.kind;
             addWithTimes((a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action, a.priority == Priority::high ? amber : text, true);
             addWithTimes(a.why + "\n", dim, false);
         }
@@ -1230,6 +1236,15 @@ void LoudnalyzerEditor::showAdvice()
         add(error + ".\n", red);
     if (juce::isPositiveAndBelow(selected, (int) view->album.tracks.size()))
     {
+        const auto addAlbum = [&]
+        {
+            if (view->album.advice.empty())
+                return;
+            add("WHOLE ALBUM, MEASURED", cyan);
+            addList(view->album.advice);
+        };
+        if (view->album.finished)
+            addAlbum();   // comes before everything about single tracks
         if (hasNotes(selected))
         {
             add("TRACK " + juce::String(selected + 1) + ", AI ENGINEER" + (view->notesAreOld ? " (about an earlier measurement)" : ""), cyan);
@@ -1237,11 +1252,8 @@ void LoudnalyzerEditor::showAdvice()
         }
         add("TRACK " + juce::String(selected + 1) + ", MEASURED", cyan);
         addList(view->album.tracks[(size_t) selected].advice);
-        if (! view->album.advice.empty())
-        {
-            add("WHOLE ALBUM, MEASURED", cyan);
-            addList(view->album.advice);
-        }
+        if (! view->album.finished)
+            addAlbum();
         if (view->notes.album.isNotEmpty())
         {
             add("WHOLE ALBUM, AI ENGINEER", cyan);
@@ -1278,6 +1290,8 @@ juce::String LoudnalyzerEditor::statusText() const
         return "Listening. Tracks are compared with the album when you stop playing.";
     if (album.tracks.empty())
         return "Put Loudnalyzer last on the master, choose 1 Listen and play the whole album.";
+    if (album.finished)
+        return "This album looks finished. Do not correct it again.";
     if (processor.isMeasuringLevels())
         return "Measuring the exact levels from the recording. The gains can still change a little.";
 
@@ -1294,6 +1308,9 @@ juce::String LoudnalyzerEditor::statusText() const
 /** What the user would get by exporting now. */
 juce::String LoudnalyzerEditor::modeText() const
 {
+    if (view->album.finished)
+        return applyButton.getToggleState() ? "This album looks finished already: exporting now would correct it a second time."
+                                            : "This album looks finished: nothing to correct.";
     if (! applyButton.getToggleState())
         return view->album.tracks.empty() || view->listening
                  ? "Let's measure the sound levels first: play the album from start to end."

@@ -16,6 +16,7 @@ A JSON object with measurements of a whole album, made by the Loudnalyzer plugin
   - `loudestPeaks`: the highest true peaks, with the time counted from the start of the track.
   - `correlation`, of the track and of its bands: 1 is the same on both sides, 0 is unrelated left and right, which is ordinary wide stereo and NOT cancellation: in mono it only loses 3 dB. Slightly below 0, down to about -0.3, is still wide stereo: mono loses 1.5 dB more. Speak of cancellation or a phase problem only below about -0.3, or where `findings` give a time with a clearly negative value. Turning the polarity of one side only helps when the correlation is strongly negative. `balance`: above 0 the left side is louder. `sideVsMid`: stereo width in dB.
   - `findings`: what the plugin's own rules already noticed.
+- `album.finished`: true when this looks like an album that was mastered already, at the target or stopped by the ceiling. Then `gain`, `peakControl` and `compression` describe a second pass that should not happen: say so once, and give only what is worth a change in the mix.
 
 # How you work
 

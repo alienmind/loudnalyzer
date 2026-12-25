@@ -609,8 +609,13 @@ juce::String LoudnalyzerProcessor::getReport() const
     const auto listed = [](const std::vector<Advice>& list)
     {
         juce::StringArray items;
+        auto kind = Kind::none;
         for (const auto& a : list)
-            items.add((a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action + " (" + a.why + ")");
+        {
+            const auto heading = a.kind != kind ? juce::String(kindName(a.kind)).toUpperCase() + ": " : juce::String();
+            kind = a.kind;
+            items.add(heading + (a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action + " (" + a.why + ")");
+        }
         return items.joinIntoString(" | ").replaceCharacters("\t\r\n", "   ");
     };
     for (size_t i = 0; i < v->album.tracks.size(); ++i)
