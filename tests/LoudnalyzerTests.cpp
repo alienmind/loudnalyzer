@@ -1471,25 +1471,24 @@ namespace
     void testRecordingHoles()
     {
         constexpr double rate = 48000.0;
-        constexpr int size = 240, seconds = 400;   // 200 blocks a second
+        constexpr int seconds = 120;
         Player player;
         player.prepare(rate, 2);
         player.setRecording(true);
         const auto level = [](juce::int64 at) { return 0.1f + 0.0001f * (float) (at % 7919); };
-        Audio block(2, size);
-        const auto record = [&](int from, int to, bool waiting)
+        // Made before, so that recording is nothing but copying: no disk keeps up with that.
+        Audio sound(1, (int) (seconds * rate));
+        for (int i = 0; i < sound.getNumSamples(); ++i)
+            sound.setSample(0, i, level(i));
+        const auto record = [&](int step)
         {
-            for (juce::int64 at = (juce::int64) (from * rate); at < (juce::int64) (to * rate); at += size)
+            for (int from = 0; from < seconds; from += step)
             {
-                for (int ch = 0; ch < 2; ++ch)
-                    for (int i = 0; i < size; ++i)
-                        block.setSample(ch, i, level(at + i));
-                player.capture(block.getArrayOfReadPointers(), 2, size, at);
-                if (waiting && at % (juce::int64) (10 * rate) == 0)
-                    waitFor([&] { return ! player.isBusy(); });
+                const auto* data = sound.getReadPointer(0, (int) (from * rate));
+                player.capture(&data, 1, (int) (step * rate), (juce::int64) (from * rate));
+                player.cut();   // the host stops
+                waitFor([&] { return ! player.isBusy(); });
             }
-            player.cut();   // the host stops
-            waitFor([&] { return ! player.isBusy(); });
         };
         const auto wrong = [&]
         {
@@ -1506,13 +1505,13 @@ namespace
             }
             return count;
         };
-        record(0, seconds, false);
+        record(seconds);
         auto missing = 0;
         for (int s = 0; s < seconds; ++s)
             missing += player.has(s + 0.5) ? 0 : 1;
         check(player.getProblem() == Player::Problem::tooSlow && missing > 0 && ! player.hasAll(0.0, seconds), "too fast for the disk: " + juce::String(missing) + " of " + juce::String(seconds) + " s are missing");
         check(wrong() == 0, "no second with a hole counts as recorded: " + juce::String(wrong()));
-        record(0, seconds, true);
+        record(10);
         check(player.hasAll(0.0, seconds) && wrong() == 0, "played again: all there");
         check(player.getProblem() == Player::Problem::none, "and the warning is gone");
     }
