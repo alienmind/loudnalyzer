@@ -129,6 +129,11 @@ namespace norm
         float maxGainDb = 0.0f;    // no track is raised by more, see Settings
     };
 
+    /** A time or a passage in the text of an advice: which letters, and the place on the timeline. */
+    struct TimeLink { int first, last; double from, to; };
+    /** Times count from the start of the song, unless the text says that they are on the DAW timeline. */
+    std::vector<TimeLink> findTimes(const juce::String& text, double songStart, double songEnd);
+
     /** The songs whose gain is still an estimate, while others were measured from the recording. Empty when all or none are. */
     juce::String estimatedTracks(const AlbumPlan&);
 

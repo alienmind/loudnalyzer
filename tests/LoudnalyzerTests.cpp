@@ -2,7 +2,7 @@
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
 //        LoudnalyzerTests <section>            one of: meters album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files advanced advice ai
-//        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | songs | split | advanced | ai | empty | small] draws the editor with a made-up album
+//        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | songs | place | split | advanced | ai | empty | small] draws the editor with a made-up album
 //        LoudnalyzerTests --report <out.pdf>   the PDF report of a made-up album
 //        LoudnalyzerTests --video <album.wav> <folder>   what the promo video shows and plays, see doc/VIDEO.md
 
@@ -2026,6 +2026,31 @@ namespace
         }
         AlbumPlan part;
         part.tracks.resize(3);
+        const auto times = [](const char* s, double from, double to)
+        {
+            juce::String all;
+            for (const auto& l : findTimes(s, from, to))
+                all << juce::String(s).substring(l.first, l.last) << "=" << juce::roundToInt(l.from) << "-" << juce::roundToInt(l.to) << " ";
+            return all.trim();
+        };
+        check(times("Turn down one passage in the mix: 2:53 to 2:55 into the track by up to 1.9 dB", 3025.0, 3375.0) == "2:53 to 2:55=3198-3200", "a passage, from the start of the song");
+        check(times("several. On the DAW timeline: 57:32 to 57:34, 57:44.", 3401.0, 3620.0) == "57:32 to 57:34=3452-3454 57:44=3464-3464", "times on the timeline");
+        check(times("the highest 0:01 into the track (0:25 on the DAW timeline).", 24.0, 44.0) == "0:01=25-25 0:25=25-25", "both in one sentence");
+        check(times("ratio 2:1, 12:345, 1:75, 1:02:03, 9:59 and 1.5 : 1", 0.0, 60.0).isEmpty(), "and nothing that is no time of this song");
+        check(times("Listen at 1:57: Mono repair", 0.0, 200.0) == "1:57=117-117", "with a colon behind it");
+        {
+            auto q2 = makePlugin(48000.0);
+            play(*q2, makeAlbum(48000.0));
+            set(*q2, LoudnalyzerProcessor::targetId, -16.0f);
+            std::unique_ptr<LoudnalyzerEditor> e(dynamic_cast<LoudnalyzerEditor*>(q2->createEditor()));
+            const auto& song = q2->getView()->album.tracks[2].stats;
+            e->goTo(song.start + 14.0, song.start + 17.0);
+            e->refresh();
+            const auto& links = e->getAdviceText().links;
+            check(e->getSelectedTrack() == 2 && ! links.empty() && e->getAdviceText().getText().substring(links[0].first, links[0].last).startsWith("0:1"), "the advice on screen has them at the right letters");
+            check(e->getOverview().getMarked().contains(song.start + 15.0) && e->getOverview().getShown().contains(e->getOverview().getMarked())
+                      && e->getOverview().getShown().getLength() < 31.0, "a click marks the passage and zooms in");
+        }
         check(estimatedTracks(part).isEmpty(), "without a recording nothing is said about estimates");
         part.tracks[0].measured = true;
         check(estimatedTracks(part).contains("tracks 2, 3 are still"), "copied too early: the songs not measured yet are named");
@@ -2271,6 +2296,10 @@ namespace
             p->setDetailed(true);
             e->refresh();
             e->getOverview().zoom(0.3, 30.0);
+        }
+        else if (extra == "place")
+        {
+            e->goTo(61.0, 64.0);
         }
         else if (extra == "songs")
         {

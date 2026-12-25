@@ -145,6 +145,11 @@ HTTP status of an error. By hand it goes through `getOwnRequest` and `useOwnAnsw
 The account is in `AlienMind/Loudnalyzer/ai.json` under `%APPDATA%` on Windows, with the key encrypted
 by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not encrypted.
 
+## Times in the advice
+
+`findTimes` finds the times in a text and turns them into places on the timeline. They count from the start of the song, unless the text says
+"DAW timeline" or the song is too short for them. It works on finished text, so the notes of an AI can be clicked too.
+
 ## PDF report
 
 `PdfReport.cpp` has a small writer for text, lines and rectangles, because JUCE has none. It uses the Helvetica that every reader brings, with its

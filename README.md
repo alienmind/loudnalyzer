@@ -159,13 +159,14 @@ which frequencies cancel in mono and when, balance, tracks that are already dens
 A difference of 8 dB or more is usually style, so there it asks once for the whole album instead of telling you to change it.
 
 Times count from the start of the track, wherever it lies on the timeline. The timeline position is
-next to them. While you play or export in Listen, the window goes to the track being measured and shows
+next to them. **Click a time**, in the advice or in the table, to go there: the graph zooms in and marks the place, and in
+2 Correct the sound it plays from two seconds before. It cannot move the play head of the DAW. While you play or export in Listen, the window goes to the track being measured and shows
 what can be told so far. The rest comes when the track ends, and nothing is compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
 was not played from start to end says so.
 
 ## What you see
 
-- **Album**: all songs, sized to fit. If playback runs on in silence, the graph stays on the songs.
+- **Album**: all songs, sized to fit. Under it the time inside each song and the time on the DAW timeline. Point at the graph to read both. If playback runs on in silence, the graph stays on the songs.
   **Detail** draws every pixel with scales: the loudest moments (light), the average (solid) and where
   the gain puts the loudest (amber line). Both show the same measurements. Zoom with the mouse wheel or with
   **-** and **+**, move sideways with Shift and the wheel, and go back with **All**.

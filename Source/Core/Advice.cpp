@@ -1,5 +1,6 @@
 #include "Album.h"
 #include <algorithm>
+#include <cstring>
 
 namespace norm
 {
@@ -285,6 +286,67 @@ namespace norm
     {
         const auto s = juce::roundToInt(std::floor(juce::jmax(0.0, seconds)));
         return juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2);
+    }
+
+    std::vector<TimeLink> findTimes(const juce::String& text, double songStart, double songEnd)
+    {
+        std::vector<int> letters;
+        for (auto p = text.getCharPointer(); ! p.isEmpty();)
+            letters.push_back((int) p.getAndAdvance());
+        const auto at = [&](size_t i) { return i < letters.size() ? letters[i] : 0; };
+        const auto isDigit = [&](size_t i) { return at(i) >= '0' && at(i) <= '9'; };
+        const auto says = [&](size_t i, const char* words)
+        {
+            for (; *words != 0; ++words, ++i)
+                if (at(i) != *words)
+                    return false;
+            return true;
+        };
+        // Minutes and seconds, as formatTime writes them. Moves i behind it.
+        const auto read = [&](size_t& i, double& seconds)
+        {
+            auto end = i;
+            auto minutes = 0;
+            while (isDigit(end) && end < i + 3)
+                minutes = minutes * 10 + at(end++) - '0';
+            if (end == i || at(end) != ':' || ! isDigit(end + 1) || ! isDigit(end + 2) || isDigit(end + 3) || (at(end + 3) == ':' && isDigit(end + 4)) || at(end + 1) > '5')
+                return false;
+            seconds = minutes * 60.0 + (at(end + 1) - '0') * 10 + at(end + 2) - '0';
+            i = end + 3;
+            return true;
+        };
+
+        std::vector<TimeLink> links;
+        auto onTimeline = false;
+        for (size_t i = 0; i < letters.size();)
+        {
+            onTimeline = onTimeline || says(i, "On the DAW timeline:");
+            const auto first = i;
+            auto from = 0.0;
+            if ((i > 0 && (isDigit(i - 1) || at(i - 1) == ':' || at(i - 1) == '.')) || ! read(i, from))
+            {
+                ++i;
+                continue;
+            }
+            auto to = from;
+            for (const auto* between : { " to ", " - ", "-" })
+                if (says(i, between))
+                {
+                    auto next = i + std::strlen(between);
+                    if (auto second = 0.0; read(next, second) && second >= from)
+                    {
+                        to = second;
+                        i = next;
+                    }
+                    break;
+                }
+            const auto inSong = [&](double t) { return t >= songStart - 1.0 && t <= songEnd; };
+            const auto absolute = onTimeline || says(i, " on the DAW timeline") || ! inSong(songStart + from);
+            const auto offset = absolute ? 0.0 : songStart;
+            if (inSong(offset + from))
+                links.push_back({ (int) first, (int) i, offset + from, juce::jmin(offset + to, songEnd) });
+        }
+        return links;
     }
 
     void addAdvice(AlbumPlan& album, const Settings& s, double listeningAt)

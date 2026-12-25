@@ -109,7 +109,20 @@ void AlbumOverview::setZoom(juce::Range<double> range)
     repaint();
 }
 
-void AlbumOverview::showAll() { setZoom({}); }
+void AlbumOverview::showAll()
+{
+    marked = {};
+    setZoom({});
+}
+
+void AlbumOverview::showPlace(double from, double to)
+{
+    marked = { from, juce::jmax(from, to) + 1.0 };   // times in a text are cut to whole seconds
+    const auto length = juce::jlimit(30.0, 300.0, marked.getLength() * 6.0);
+    if (shown.getLength() > length * 1.5 || ! shown.contains(marked))
+        setZoom(juce::Range<double>::withStartAndLength(marked.getStart() + marked.getLength() * 0.5 - length * 0.5, length));
+    repaint();
+}
 
 void AlbumOverview::zoom(double factor, double around)
 {
@@ -215,6 +228,8 @@ void AlbumOverview::update(std::shared_ptr<const AlbumView> v, double playSecond
     if (v == view && playSeconds == seconds && target == targetLufs && selectedTrack == selected)
         return;
     view = std::move(v);
+    if (! marked.isEmpty() && view->album.plan.trackAt(marked.getStart()) != selectedTrack)
+        marked = {};
     all = songRange(*view);
     setZoom(isZoomed ? shown : juce::Range<double>());
     follow(seconds, playSeconds);
@@ -227,7 +242,7 @@ void AlbumOverview::update(std::shared_ptr<const AlbumView> v, double playSecond
 juce::Rectangle<float> AlbumOverview::plotArea() const
 {
     const auto area = getLocalBounds().toFloat().reduced(edge, 0.0f).withTrimmedTop(player.shown ? 34.0f : 28.0f).withTrimmedBottom(8.0f);
-    return detailToggle.getToggleState() ? area.withTrimmedLeft(20.0f).withTrimmedBottom(12.0f) : area;
+    return area.withTrimmedLeft(24.0f).withTrimmedBottom(24.0f);   // the two rows of times, and their names
 }
 
 float AlbumOverview::xOf(double time) const
@@ -293,21 +308,6 @@ void AlbumOverview::paintDetail(juce::Graphics& g, juce::Rectangle<float> area) 
         g.setColour(dim);
         g.drawText(juce::String(db), juce::Rectangle<float>(area.getX() - 30.0f, y - 7.0f, 25.0f, 14.0f), juce::Justification::centredRight, false);
     }
-    for (const auto every : { 1, 2, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600 })
-    {
-        if (every / shown.getLength() * area.getWidth() < 60.0)
-            continue;
-        for (auto t = std::ceil(shown.getStart() / every) * every; t < shown.getEnd(); t += every)
-        {
-            g.setColour(lineColour);
-            g.fillRect(xOf(t), area.getBottom(), 1.0f, 3.0f);
-            const auto label = juce::Rectangle<float>(50.0f, 12.0f).withCentre({ xOf(t), area.getBottom() + 9.0f });
-            g.setColour(dim);
-            if (label.getRight() < (float) getWidth() - 4.0f)
-                g.drawText(formatTime(t), label, juce::Justification::centred, false);
-        }
-        break;
-    }
 
     // One column per pixel of the screen, not of the layout: they differ on a scaled display.
     const auto& tracks = view->album.tracks;
@@ -342,6 +342,64 @@ void AlbumOverview::paintDetail(juce::Graphics& g, juce::Rectangle<float> area) 
     }
 }
 
+/** Two rows: the time inside each song, and the time on the timeline of the DAW. */
+void AlbumOverview::paintTimes(juce::Graphics& g, juce::Rectangle<float> area) const
+{
+    const auto songRow = area.withY(area.getBottom() + 3.0f).withHeight(11.0f), dawRow = songRow.translated(0.0f, 11.0f);
+    g.setFont(uiFont(9.0f, true));
+    g.setColour(faint);
+    g.drawText("SONG", songRow.withX(4.0f).withWidth(30.0f), juce::Justification::centredLeft, false);
+    g.drawText("DAW", dawRow.withX(4.0f).withWidth(30.0f), juce::Justification::centredLeft, false);
+
+    auto every = 3600.0;
+    for (const auto step : { 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1200.0, 1800.0 })
+        if (step / shown.getLength() * area.getWidth() >= 60.0)
+        {
+            every = step;
+            break;
+        }
+    g.setFont(uiFont(10.0f));
+    const auto label = [&](double t, double said, juce::Rectangle<float> row, float& used)
+    {
+        const auto place = row.withWidth(40.0f).withCentre({ xOf(t), row.getCentreY() });
+        if (! shown.contains(t) || place.getX() < used || place.getRight() > (float) getWidth() - 2.0f)
+            return;
+        used = place.getRight();
+        g.drawText(formatTime(said), place, juce::Justification::centred, false);
+    };
+    auto used = 24.0f;
+    g.setColour(dim);
+    for (auto t = std::ceil(shown.getStart() / every) * every; t < shown.getEnd(); t += every)
+        label(t, t, dawRow, used);
+    used = 24.0f;
+    for (size_t i = 0; i < view->album.tracks.size(); ++i)
+    {
+        const auto& s = view->album.tracks[i].stats;
+        for (auto t = 0.0; s.start + t < s.end; t += every)
+        {
+            g.setColour(lineColour);
+            if (shown.contains(s.start + t))
+                g.fillRect(xOf(s.start + t), area.getBottom(), 1.0f, 3.0f);
+            g.setColour((int) i == selected ? cyan : dim);
+            label(s.start + t, t, songRow, used);
+        }
+    }
+
+    const auto track = hovered >= 0.0 ? view->album.plan.trackAt(hovered) : -1;
+    if (track < 0)
+        return;
+    const auto x = xOf(hovered);
+    const auto start = view->album.tracks[(size_t) track].stats.start;
+    const auto tag = juce::Rectangle<float>(158.0f, 18.0f).withCentre({ juce::jlimit(area.getX() + 79.0f, juce::jmax(area.getX() + 79.0f, area.getRight() - 79.0f), x), area.getBottom() - 12.0f });
+    g.setColour(text.withAlpha(0.35f));
+    g.fillRect(x, area.getY(), 1.0f, area.getHeight());
+    g.setColour(raised);
+    g.fillRoundedRectangle(tag, 4.0f);
+    g.setColour(text);
+    g.setFont(ui::font(10.5f, Weight::semiBold));
+    g.drawText("Track " + juce::String(track + 1) + "  " + formatTime(hovered - start) + "   DAW " + formatTime(hovered), tag, juce::Justification::centred, false);
+}
+
 void AlbumOverview::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -372,6 +430,16 @@ void AlbumOverview::paint(juce::Graphics& g)
         paintDetail(g, area);
     else
         paintBars(g, area);
+
+    if (const auto part = shown.getIntersectionWith(marked); ! marked.isEmpty() && ! part.isEmpty())
+    {
+        const auto place = juce::Rectangle<float>::leftTopRightBottom(xOf(part.getStart()), area.getY() + 20.0f, xOf(part.getEnd()), area.getBottom());
+        g.setColour(text.withAlpha(0.16f));
+        g.fillRect(place);
+        g.setColour(text.withAlpha(0.7f));
+        g.drawRect(place, 1.0f);
+    }
+    paintTimes(g, area);
 
     // The shared target line.
     const auto y = yOf(targetLufs);
@@ -443,8 +511,44 @@ void AlbumOverview::mouseDown(const juce::MouseEvent& e)
         return;
     const auto time = timeAt(e.position.x);
     const auto track = view->album.plan.trackAt(time);
+    marked = {};
     if (track >= 0)
         onClick(track, time);
+}
+
+void AlbumOverview::mouseMove(const juce::MouseEvent& e)
+{
+    hovered = view != nullptr && plotArea().contains(e.position) ? timeAt(e.position.x) : -1.0;
+    repaint();
+}
+
+void AlbumOverview::mouseExit(const juce::MouseEvent&)
+{
+    hovered = -1.0;
+    repaint();
+}
+
+//==============================================================================
+const TimeLink* AdviceText::linkAt(juce::Point<int> place) const
+{
+    for (const auto& l : links)
+        if (getTextBounds({ l.first, l.last }).containsPoint(place))
+            return &l;
+    return nullptr;
+}
+
+void AdviceText::mouseMove(const juce::MouseEvent& e)
+{
+    setMouseCursor(linkAt(e.getPosition()) != nullptr ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::IBeamCursor);
+}
+
+void AdviceText::mouseUp(const juce::MouseEvent& e)
+{
+    juce::TextEditor::mouseUp(e);
+    if (e.mods.isPopupMenu() || e.mouseWasDraggedSinceMouseDown() || onPlace == nullptr)
+        return;
+    if (const auto* link = linkAt(e.getPosition()))
+        onPlace(link->from, link->to);
 }
 
 //==============================================================================
@@ -862,6 +966,7 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     ownAnalysisButton.onClick = [this] { ownAnalysis.open(); };
     addAndMakeVisible(ownAnalysisButton);
     addChildComponent(ownAnalysis);
+    adviceText.onPlace = [this](double from, double to) { goTo(from, to); };
     adviceText.setMultiLine(true);
     adviceText.setReadOnly(true);
     adviceText.setCaretVisible(false);
@@ -1062,6 +1167,27 @@ bool LoudnalyzerEditor::hasNotes(int track) const
     return juce::isPositiveAndBelow(track, (int) view->notes.tracks.size()) && ! view->notes.tracks[(size_t) track].empty();
 }
 
+void LoudnalyzerEditor::goTo(double from, double to)
+{
+    const auto track = view->album.plan.trackAt(from);
+    if (track < 0)
+        return;
+    table.selectRow(track);
+    overview.update(view, processor.live.seconds, view->album.usedTarget, track);
+    overview.showPlace(from, to);
+    // From a little before, so it is heard coming.
+    if (processor.player.isRecording())
+        processor.playFrom(juce::jmax(view->album.tracks[(size_t) track].stats.start, from - 2.0));
+    updatePlayer();
+}
+
+/** The first advice for this track, as the table shows it. */
+juce::String LoudnalyzerEditor::recommendationOf(int row) const
+{
+    const auto& list = hasNotes(row) ? view->notes.tracks[(size_t) row] : view->album.tracks[(size_t) row].advice;
+    return (hasNotes(row) ? "AI: " : "") + list.front().action + (list.size() > 1 ? "  (+" + juce::String((int) list.size() - 1) + ")" : juce::String());
+}
+
 /** Everything known about the selected track: the AI's notes when there are any, then what the
     measurements say on their own. */
 void LoudnalyzerEditor::showAdvice()
@@ -1072,12 +1198,31 @@ void LoudnalyzerEditor::showAdvice()
 
     juce::AttributedString s;
     const auto add = [&s](const juce::String& t, juce::Colour c, bool bold = false) { s.append(t + "\n", ui::font(12.5f, bold ? Weight::semiBold : Weight::regular), c); };
+    std::vector<TimeLink> links;
+    // The times of what is added next belong to the selected song.
+    const auto addWithTimes = [&](const juce::String& t, juce::Colour c, bool bold)
+    {
+        const auto& song = view->album.tracks[(size_t) selected].stats;
+        const auto offset = s.getText().length();
+        const auto font = ui::font(12.5f, bold ? Weight::semiBold : Weight::regular);
+        auto linked = font;
+        linked.setUnderline(true);
+        auto done = 0;
+        for (const auto& l : findTimes(t, song.start, song.end))
+        {
+            s.append(t.substring(done, l.first), font, c);
+            s.append(t.substring(l.first, l.last), linked, cyan);
+            links.push_back({ offset + l.first, offset + l.last, l.from, l.to });
+            done = l.last;
+        }
+        s.append(t.substring(done) + "\n", font, c);
+    };
     const auto addList = [&](const std::vector<Advice>& list)
     {
         for (const auto& a : list)
         {
-            add((a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action, a.priority == Priority::high ? amber : text, true);
-            add(a.why + "\n", dim);
+            addWithTimes((a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action, a.priority == Priority::high ? amber : text, true);
+            addWithTimes(a.why + "\n", dim, false);
         }
     };
 
@@ -1104,6 +1249,7 @@ void LoudnalyzerEditor::showAdvice()
         }
     }
 
+    adviceText.links = std::move(links);
     // Writing it again would lose the scroll position and the selection.
     if (s.getText() == shownAdvice)
         return;
@@ -1281,7 +1427,7 @@ void LoudnalyzerEditor::resized()
 
     auto bottom = area.removeFromBottom(juce::jlimit(200, 330, area.getHeight() * 2 / 5));
     area.removeFromBottom(gapSize);
-    overview.setBounds(area.removeFromTop(juce::jlimit(136, 290, area.getHeight() * 9 / 20)));
+    overview.setBounds(area.removeFromTop(juce::jlimit(140, 300, area.getHeight() * 9 / 20)));
     area.removeFromTop(gapSize);
 
     tableCard = area;
@@ -1340,6 +1486,15 @@ void LoudnalyzerEditor::paintRowBackground(juce::Graphics& g, int row, int w, in
     }
 }
 
+/** Where a time stands in a cell of the table, from its left edge. */
+static juce::Range<float> placeInCell(const juce::String& s, const TimeLink& l)
+{
+    juce::GlyphArrangement glyphs;
+    glyphs.addLineOfText(uiFont(13.0f), s, 6.0f, 0.0f);
+    const auto box = glyphs.getBoundingBox(l.first, l.last - l.first, true);
+    return { box.getX(), box.getRight() };
+}
+
 void LoudnalyzerEditor::paintCell(juce::Graphics& g, int row, int column, int w, int h, bool)
 {
     if (! juce::isPositiveAndBelow(row, getNumRows()))
@@ -1383,9 +1538,7 @@ void LoudnalyzerEditor::paintCell(juce::Graphics& g, int row, int column, int w,
         case recommendation:
         {
             const auto& list = hasNotes(row) ? view->notes.tracks[(size_t) row] : p.advice;
-            s = (hasNotes(row) ? "AI: " : "") + list.front().action;
-            if (list.size() > 1)
-                s << "  (+" << (int) list.size() - 1 << ")";
+            s = recommendationOf(row);
             colour = list.front().priority == Priority::high ? amber : list.front().priority == Priority::medium ? text : dim;
             break;
         }
@@ -1394,6 +1547,10 @@ void LoudnalyzerEditor::paintCell(juce::Graphics& g, int row, int column, int w,
     g.setColour(colour);
     g.setFont(uiFont(bold ? 13.5f : 13.0f, bold));
     g.drawText(s, 6, 0, w - 8, h, juce::Justification::centredLeft, true);
+    if (column == recommendation)
+        for (const auto& l : findTimes(s, p.stats.start, p.stats.end))
+            if (const auto place = placeInCell(s, l); place.getEnd() < (float) w - 16.0f)
+                g.fillRect(place.getStart(), (float) h * 0.5f + 7.5f, place.getLength(), 1.0f);
 }
 
 juce::Component* LoudnalyzerEditor::refreshComponentForCell(int row, int column, bool, juce::Component* existing)
@@ -1449,10 +1606,19 @@ void LoudnalyzerEditor::selectedRowsChanged(int row)
     table.repaint();
 }
 
-void LoudnalyzerEditor::cellClicked(int row, int, const juce::MouseEvent& e)
+void LoudnalyzerEditor::cellClicked(int row, int column, const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu())
         showTrackMenu(row);
+    else if (column == recommendation && juce::isPositiveAndBelow(row, getNumRows()))
+    {
+        const auto& song = view->album.tracks[(size_t) row].stats;
+        const auto s = recommendationOf(row);
+        const auto x = (float) (e.getEventRelativeTo(&table).x - table.getCellPosition(column, row, true).getX());
+        for (const auto& l : findTimes(s, song.start, song.end))
+            if (const auto place = placeInCell(s, l); x >= place.getStart() - 2.0f && x <= place.getEnd() + 2.0f)
+                return goTo(l.from, l.to);
+    }
 }
 
 void LoudnalyzerEditor::showTrackMenu(int row)
@@ -1504,7 +1670,7 @@ juce::String LoudnalyzerEditor::getCellTooltip(int row, int column)
         return {};
     const auto& p = view->album.tracks[(size_t) row];
     if (column == recommendation)
-        return "Click the row to read everything about this track";
+        return "Click the row to read everything about this track, or a time to go there";
     if (column == start)
         return "Place on the DAW timeline. Times in the recommendations count from the start of the track.";
     if (column == width)

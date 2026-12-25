@@ -17,6 +17,8 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
     /** A click: the track and the place on the timeline. */
     std::function<void(int, double)> onClick;
 
@@ -42,6 +44,9 @@ public:
     /** Below 1 shows less of the album and more of its detail. The place at this time stays where it is. */
     void zoom(double factor, double around);
     void showAll();
+    /** Marks a place and shows it from close enough to see it. */
+    void showPlace(double from, double to);
+    juce::Range<double> getMarked() const { return marked; }
     juce::Range<double> getShown() const { return shown; }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
@@ -53,6 +58,7 @@ private:
     juce::Rectangle<float> plotArea() const;
     void paintBars(juce::Graphics&, juce::Rectangle<float>) const;
     void paintDetail(juce::Graphics&, juce::Rectangle<float>) const;
+    void paintTimes(juce::Graphics&, juce::Rectangle<float>) const;
     float xOf(double time) const;
     double timeAt(float x) const;
     float yOf(float db) const;
@@ -62,6 +68,8 @@ private:
     double middleOfZoom() const;
     juce::Range<double> all { 0.0, 60.0 }, shown { 0.0, 60.0 };
     bool isZoomed = false;
+    juce::Range<double> marked;   // the passage of a clicked advice, or empty
+    double hovered = -1.0;        // the time under the mouse
     juce::TextButton outButton { "-" }, inButton { "+" }, allButton { "All" };
     PlayerState player;
     juce::Rectangle<int> infoArea;
@@ -87,6 +95,19 @@ private:
     std::array<float, norm::numBands> reduction {};
     std::array<float, norm::numThirds> now {};   // dB against the short term loudness
     bool hearsSomething = false;
+};
+
+/** The advice. Its times can be clicked. */
+class AdviceText : public juce::TextEditor
+{
+public:
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    std::vector<norm::TimeLink> links;   // by letter of the whole text
+    std::function<void(double, double)> onPlace;
+
+private:
+    const norm::TimeLink* linkAt(juce::Point<int>) const;
 };
 
 /** Where the user brings their own AI key. */
@@ -136,6 +157,9 @@ public:
     void showExport(const juce::File& folder) { splitPanel.exportTo(folder); }
     SplitPanel& getSplitPanel() { return splitPanel; }
     AlbumOverview& getOverview() { return overview; }
+    AdviceText& getAdviceText() { return adviceText; }
+    /** To a place of the timeline: selects its song, marks it, and plays it when it can, from a little before. */
+    void goTo(double from, double to);
 
     bool isInterestedInFileDrag(const juce::StringArray& paths) override { return SplitPanel::canRead(paths); }
     void filesDropped(const juce::StringArray& paths, int, int) override { splitPanel.split(paths); }
@@ -158,6 +182,7 @@ private:
     void updatePlayer();
     void followListening();
     void showAdvice();
+    juce::String recommendationOf(int row) const;
     void showTitles();
     void editTitle(int row);
     void showTrackMenu(int row);
@@ -193,7 +218,7 @@ private:
     std::array<juce::TextButton, 3> detailButtons;
     juce::TableListBox table;
     juce::TextButton askButton { "Ask AI engineer" }, aiSettingsButton { "AI settings" };
-    juce::TextEditor adviceText;
+    AdviceText adviceText;
     juce::String shownAdvice;
     juce::StringArray titles;   // of the songs, by row
     std::unique_ptr<juce::FileChooser> chooser;
