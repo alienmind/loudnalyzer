@@ -597,7 +597,7 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     copyButton.onClick = [this] { juce::SystemClipboard::copyTextToClipboard(processor.getReport()); };
     for (juce::Button* b : std::initializer_list<juce::Button*> { &measureButton, &applyButton, &clearButton, &copyButton, &splitButton, &advancedButton })
         addAndMakeVisible(b);
-    advancedButton.setTooltip("Ratios, times and limits of Multiband, Glue, Upward compression, the gains and the split files.");
+    advancedButton.setTooltip("Ratios, times and limits of Multiband, Glue, Peak control, Upward compression, the gains and the split files.");
     advancedButton.onClick = [this] { advanced.open(); };
     splitButton.onClick = [this] { splitPanel.open(); };
 
@@ -643,6 +643,9 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     setUpToggle(upwardToggle, P::upwardId, "Upward compression, for tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks,\n"
                                            "by 3 dB at most, and leaves the peaks where they are. The track gets louder and a little denser.\n"
                                            "Tracks that reach the target are not touched. Fine tuning is in Advanced.");
+    setUpToggle(peakToggle, P::peakId, "Peak control, for tracks that a few peaks keep short of the target: raises them further and lets the limiter\n"
+                                       "take those peaks off, by 3 dB at most. Nothing goes over the ceiling. Tracks that reach the target are\n"
+                                       "not touched. With Upward compression on too, Peak control goes first. Fine tuning is in Advanced.");
     setUpToggle(edgeToggle, P::edgeId, "Removes rumble and the top end nobody misses.");
     setUpToggle(multibandToggle, P::multibandId, "Gentle 4 band compression. The bands come from the album's spectrum. A track gets more of it\n"
                                                  "in the bands where it stands out from the rest of the album.");
@@ -778,6 +781,8 @@ void LoudnalyzerEditor::refresh()
     if (reduction < limiterDb || ++limiterHold > 30)
     {
         limiterDb = reduction;
+        const auto playing = view->album.plan.trackAt(processor.live.seconds);
+        limiterPlannedDb = playing >= 0 ? -view->album.tracks[(size_t) playing].peakDb : 0.0f;
         limiterHold = 0;
     }
 
@@ -934,7 +939,7 @@ juce::String LoudnalyzerEditor::statusText() const
     auto s = juce::String((int) album.tracks.size()) + (album.tracks.size() == 1 ? " track. " : " tracks. ");
     if (album.commonLufs < target100 - 0.05f)
         s << "Not all tracks reach the target. All of them can reach " << juce::String(album.commonLufs, 1) << " LUFS: set that target"
-          << (upwardToggle.getToggleState() ? "." : ", or switch on Upward compression.");
+          << (! peakToggle.getToggleState() ? ", or switch on Peak control." : ! upwardToggle.getToggleState() ? ", or switch on Upward compression." : ".");
     else
         s << "All of them reach " << juce::String(album.usedTarget, 1) << " LUFS under the ceiling.";
     return s;
@@ -986,7 +991,8 @@ void LoudnalyzerEditor::paint(juce::Graphics& g)
         { "Short term LUFS", level(live.shortTerm), text },
         { "True peak dB", level(peakDb), peakDb > ceilingDb + 0.05f ? red : text },
         { "Correlation", fixed(live.correlation, 2), live.correlation < -0.05f ? amber : text },
-        { "Safety limiter dB", fixed(limiterDb, 1), limiterDb < -1.0f ? red : limiterDb < 0.0f ? amber : text },
+        // Peak control asks for some of it. Filters can make a peak a little higher than planned.
+        { "Limiter dB", fixed(limiterDb, 1), limiterDb < limiterPlannedDb - 1.0f ? red : limiterDb < limiterPlannedDb - 0.05f ? amber : text },
     };
     if (glueToggle.getToggleState())
         cells.push_back({ "Glue dB", fixed(processor.chain.getGlueReduction(), 1), text });
@@ -1055,11 +1061,18 @@ void LoudnalyzerEditor::resized()
     auto switches = soundCard.reduced(12, 0).withTrimmedTop(8).withHeight(18);
     advancedButton.setBounds(switches.removeFromRight(84).expanded(0, 2));
     switches.removeFromRight(10);
-    // The full name does not fit in the smallest window. The tooltip has it.
-    const auto roomy = switches.getWidth() >= 520;
-    upwardToggle.setButtonText(roomy ? "Upward compression" : "Upward");
-    for (const auto& [toggle, width] : { std::pair(&upwardToggle, roomy ? 168 : 86), std::pair(&glueToggle, roomy ? 76 : 66), std::pair(&multibandToggle, roomy ? 106 : 100), std::pair(&edgeToggle, roomy ? 156 : 146) })
-        toggle->setBounds(switches.removeFromRight(width));
+    // The full names need a wide window. The tooltips have them.
+    struct Switch { juce::ToggleButton& button; std::array<const char*, 3> names; std::array<int, 3> widths; };
+    const auto size = (size_t) (switches.getWidth() >= 690 ? 2 : switches.getWidth() >= 540 ? 1 : 0);
+    for (const auto& s : { Switch { upwardToggle, { "Upward", "Upward", "Upward compression" }, { 82, 86, 168 } },
+                           Switch { peakToggle, { "Peaks", "Peak control", "Peak control" }, { 74, 118, 122 } },
+                           Switch { glueToggle, { "Glue", "Glue", "Glue" }, { 64, 68, 76 } },
+                           Switch { multibandToggle, { "Multiband", "Multiband", "Multiband" }, { 98, 102, 106 } },
+                           Switch { edgeToggle, { "Cuts", "Low/high cut", "Low and high cut" }, { 66, 118, 156 } } })
+    {
+        s.button.setButtonText(s.names[size]);
+        s.button.setBounds(switches.removeFromRight(s.widths[size]));
+    }
     area.removeFromTop(gapSize);
 
     auto bottom = area.removeFromBottom(juce::jlimit(200, 330, area.getHeight() * 2 / 5));
@@ -1235,7 +1248,9 @@ juce::String LoudnalyzerEditor::getCellTooltip(int row, int column)
     if (column == balance)
         return "The louder side, and by how many dB.";
     if (column == gain)
-        return "Up to " + signedNumber(p.maxGainDb) + " dB fits under the ceiling.\nExpected: " + juce::String(p.expectedLufs, 1)
+        return "Up to " + signedNumber(p.maxGainDb) + " dB fits under the ceiling."
+             + (p.peakSeconds > 0 ? "\nPeak control takes up to " + juce::String(p.peakDb, 1) + " dB off, in " + juce::String(p.peakSeconds) + " s of the track." : juce::String())
+             + "\nExpected: " + juce::String(p.expectedLufs, 1)
              + " LUFS.\nFilters and compression take " + juce::String(p.lossDb, 1) + " dB, made up in this gain.";
     return "Right-click to join or split tracks";
 }

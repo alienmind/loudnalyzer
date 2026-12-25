@@ -295,7 +295,7 @@ void HistoryPanel::paint(juce::Graphics& g)
     // The places the first recommendation is about.
     if (p->limitedByPeak)
     {
-        const auto allowed = view->album.plan.ceilingDb - juce::jmin(p->wantedGainDb, view->album.maxGainDb);
+        const auto allowed = view->album.plan.ceilingDb + p->peakDb - juce::jmin(p->neededGainDb(), view->album.maxGainDb);
         g.setColour(amber);
         for (const auto& m : t.peakBySecond)
             if (m.db > allowed + 0.05f)

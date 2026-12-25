@@ -110,6 +110,7 @@ public:
     static constexpr const char* targetId = "target";
     static constexpr const char* ceilingId = "ceiling";
     static constexpr const char* upwardId = "upward";
+    static constexpr const char* peakId = "peakControl";
     static constexpr const char* edgeId = "edgeFilters";
     static constexpr const char* lowCutId = "lowCut";
     static constexpr const char* highCutId = "highCut";

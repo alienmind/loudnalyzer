@@ -31,6 +31,11 @@ trims are stored as times, so they survive measuring again.
 
 - Gain = target - loudness + what filters and compressor take + trim, limited to ceiling - true
   peak, and to Raise at most (+12 dB).
+- Peak control, optional, only for tracks that stay short of the target: the gain goes over that limit by what is
+  missing, 3 dB at most and never over Raise at most, and the limiter takes those peaks off. The loudness this costs is
+  worked out from the power of the 100 ms frames sorted by peak, each frame turned down as far as its peak is over. The
+  cap is on the plan: filters can move a peak a little, and then the ceiling wins. A long limiter release costs more
+  than expected. Upward compression comes after it and gives what is still missing; where the limiter works, it adds nothing.
 - The loss is found by running the compressor on the measured spectrum, second by second.
 - Bands: the three crossovers go to the emptiest third octave near the usual places, after taking
   out the tilt of the album's average spectrum.
@@ -53,7 +58,8 @@ the expected loudness less exact, because the plan works with seconds.
 ## Chain
 
 Low and high cut, Linkwitz-Riley split with phase compensation, compressor, glue, track gain (50 ms ramp
-at the cut, no ramp when the play head jumps), upward compression, true peak limiter with 5 ms look-ahead. Latency is
+at the cut, no ramp when the play head jumps), upward compression, true peak limiter with 5 ms look-ahead. The limiter
+is a safety net, except for what Peak control plans. Latency is
 constant in both modes and in bypass: 5 ms plus 6 samples. The modes are called Listen (measure) and
 Correct the sound (apply) on screen. They crossfade in 20 ms.
 

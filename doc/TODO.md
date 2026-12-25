@@ -5,29 +5,92 @@
 - Try beta4 in Live: the window follows the track during an export with Record on; Upward compression, A against B on
   a track that falls short; Export as split tracks. The stereo hints were seen there on a real album. Then an export in Correct the sound, saving and
   reopening the set, and that the space bar still starts Live.
+- Peak control in Live, on the real album: A against B with Match volume on songs 1, 2, 3, 5 and 6. Do hits lose punch? Does
+  Result match Expected? Then with Upward compression on too. Only tested without a DAW so far.
 - The player in other DAWs: some stop calling plugins that get no sound. The window says so. Seen working in
   Live on Windows: click to play while stopped, A/B, and silence as soon as Live plays.
 - Ask AI engineer in Live with a whole album: time it now that it asks for short thinking, and judge the answers. Seen
   so far: the key is accepted. Two tracks, outside the plugin: gemini-4-neon 14.5 s (29.5 s before), gemini-4-helium 4 s.
-- Run the AU and VST3 on a Mac. CI only compiles them and runs the tests.
+- Run the AU and VST3 on a Mac. macOS is off in CI for now, except when started by hand: no runner was free for beta4.
+  beta4 is the last release with macOS files. The site and README must say so when the next one is out.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
 
-## Suggested next: fix more at the master, without going back to the mix
+## Plan: more mastering, without going back to the mix
 
-From the maintainer's own album (12 songs, target -14 LUFS, Upward compression off): 10 songs stay short because of peaks, by 0.4 to
-8.4 dB, often in 5 places or fewer. None of this is decided. Each one off by default, with a cap, and heard in A/B.
+Nothing here is decided or started. The measure for each: does it make an album of good mixes neater without anyone
+hearing it work? Each one off by default, with a cap, one fixed setting per song, and heard in A/B.
 
-1. **Peak control**: let a song go over by a capped amount (3 dB) and have the look-ahead limiter take it off, only at those
-   peaks. By the numbers songs 1, 2, 3, 5 and 6 then reach the target. Needs a change of hard rule 1 and of the promise that
-   the limiter has nothing to do. Plan it together with Upward compression, so that both count towards the same target.
-2. **Stereo repair**: bass to mono below a set frequency, and less side signal only in a band that cancels (songs 5 and 9).
-3. **Tone match**: one fixed, wide EQ per song that goes part of the way to the album, 2 dB at most. The bands here
-   differ by up to 34 dB between songs: that is style, not a fault, so never aim for the median.
-4. The tone advice says "Cut about 4 dB" for such differences too. Over some 8 dB it should ask whether it is meant.
+From the maintainer's own album (12 songs, target -14 LUFS, everything optional off): 10 songs stay short because of peaks, by
+0.4 to 8.4 dB, often in 5 places or fewer. By the numbers Peak control brings songs 1, 2, 3, 5 and 6 to the target.
+Bands differ by up to 34 dB between songs: that is style, not a fault.
+
+| | Possible | Desirable | Works on |
+|---|---|---|---|
+| Mono repair | yes, some work | yes, where something really cancels | each song |
+| EQ, tone match | yes | yes, if small | each song |
+| EQ, album tone | yes, easy | maybe | the whole album |
+| Reference | yes | as a picture yes, as a correction carefully | the whole album |
+| Better limiter | yes, much work | for quality, not for more loudness | each song |
+| Saturation | yes | no, not here | the whole album |
+
+### One EQ per song, or one for the album?
+
+Two different jobs, so not one answer:
+
+- **Per song: repair.** One song is dull or boomy next to the others. An EQ over the album cannot fix that: it moves all
+  songs alike and leaves the difference. This is the job that fits Loudnalyzer, because it knows the whole album.
+- **Whole album: taste.** All songs a little brighter or warmer. It cannot make the songs fit together.
+- Start with the one per song. A by-hand EQ for each song is not planned: every DAW has one, and it belongs on that song.
+
+### Steps, in this order
+
+1. **Measure the corrected sound from the recording.** Run the chain over the recording and measure the result, then correct the
+   gain. EQ and mono repair change the peaks in a way the 100 ms measurements cannot tell. Needed for steps 3 and 4, and it
+   solves "Better numbers" below. Without a recording: a second pass, as today with the Result columns.
+2. **Switch off per song.** A right-click on a track: leave its sound alone, only the gain. The interlude that is meant to
+   be thin must stay thin. Needed before anything automatic changes the tone.
+3. **Mono repair**, for bands that cancel (songs 5 and 9). Not by narrowing or bass to mono: a mono speaker plays only the mid, so
+   less side changes nothing there, and in stereo the cancelled sound is lost too. It has to get back into the mid.
+   - **Side into mid**: in that band only, add the side to the mid, turned by 90 degrees so that it cannot cancel again. What is in
+     the centre stays as it is, because it has no side. On made-up noise at 70 %: a sound with one side flipped went from
+     gone in mono to 3 dB under its old stereo level. The price: a narrower image and up to 1.7 dB more level in that band
+     (3 dB when the sides are 120 degrees apart). The direction of the turn matters then: take the one that measures better.
+   - **Turn one channel**: when the whole band has one steady phase difference (flipped cable, delayed copy), turning it back
+     repairs all of it, with no change of level. It does nothing for unrelated sides or when a strong centre hides the fault.
+   - Choose by measuring: work out the mono level for both, and do nothing under 1 dB of gain. A correlation near 0 is
+     normal width, not a fault. Turning needs the phase per band; the analyser only stores left times right.
+   - The turn needs all-pass filters over the whole sound. Listen for softer hits, and compare in mono and in stereo.
+   - Show the mono loss per band in dB instead of only the correlation. A button to hear A and B in mono.
+4. **Tone match.** Three or four wide, fixed, minimum phase filters per song, 2 dB at most, before the compressors.
+   - Aim for the edge of what is normal in this album, not for the median. Inside that range do nothing.
+   - Over some 8 dB of difference it is meant: do nothing and ask. The tone advice should do the same now, it still says
+     "Cut about 4 dB" there.
+   - Multiband already answers the same excess. Tone match takes the steady part, Multiband only what is left, or the
+     same fault is corrected twice.
+   - Needs three songs at least. With fewer there is no album to compare with.
+5. **Reference as a picture.** Drop a finished song or album on the window: its spectrum, loudness and range next to ours. Changes nothing.
+6. **Album tone.** One low and one high shelf, 2 dB at most, the same for all songs, set by hand. Later perhaps
+   a suggestion from the reference: a part of the way, one curve for the whole album. Never match each song to
+   the reference: that wipes out the differences between them.
+7. **Better limiter.** Only when Peak control is heard working. Quality at the same 3 dB: a release that follows the music, and
+   perhaps a clipper for the shortest hits. First a test that measures the distortion, or there is no way to tell better
+   from worse. Going after 6 dB and more is another product: services turn loud masters down again.
+
+### Not planned
+
+- **Saturation.** It is a colour, not a repair: no measurement says how much is right. It adds harmonics, which need oversampling
+  to stay clean. It works against "neater without being heard". A plugin before Loudnalyzer does it.
+- **Widening, dynamic EQ, a loudness contest.** For the same reasons.
+
+### Smaller things a mastering engineer would miss
+
+- **Hear the difference**: a third button next to A and B that plays only what was changed. The most honest check of all of the above.
+- **Dither** for 16 bit files in Export as split tracks. It writes 24 bit now.
+- **Report** per song after export: loudness, true peak, clipped samples.
 
 ## Better numbers
 
@@ -89,7 +152,6 @@ Neither now. The extension only for gapless albums and song names. Satellites ar
     The master alone cannot tell which instrument clashes.
 - Offline analysis without Live: drop audio files on the window. Same Analyser, any DAW.
 - Cuts by hand, for albums without silence between the tracks.
-- Reference track: compare against its spectrum and loudness.
 - Name the tracks.
 
 ## Release

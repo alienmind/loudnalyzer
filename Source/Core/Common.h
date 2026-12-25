@@ -47,6 +47,7 @@ namespace norm
         float maxCompressionDb = 2.0f;  // per band, glue included
         bool glue = false;              // one more slow compressor over all bands together
         bool upward = false;            // lifts what lies under the peaks of tracks that stay short of the target
+        bool peakControl = false;       // lets tracks that stay short go over the ceiling, for the limiter to take off
         float silenceLufs = -60.0f;
         float minGapSeconds = 1.0f;
 
@@ -61,6 +62,7 @@ namespace norm
         float gluePercent = 50.0f;        // the part of the song over the threshold
         float glueMs = 300.0f;
         float glueLowCutHz = 100.0f;      // the glue compressor does not listen to the bass below this
+        float peakMaxDb = 3.0f;           // and by how much at most
         float upwardMaxDb = 3.0f, upwardRatio = 2.0f, upwardReleaseMs = 150.0f;
         float maxGainDb = 12.0f;          // beyond this the mix needs attention, not a plugin
         float limiterReleaseMs = 100.0f;
@@ -71,7 +73,7 @@ namespace norm
             return std::tie(targetLufs, ceilingDb, edgeFilters, lowCutHz, highCutHz, multiband, maxCompressionDb, glue,
                             silenceLufs, minGapSeconds, bandToleranceDb, bandSharePercent, bandOverRatio, bandPeakRatio, bandLoudPercent,
                             bandAttackMs, bandReleaseMs, glueRatio, gluePercent, glueMs, glueLowCutHz, maxGainDb, limiterReleaseMs,
-                            splitSilenceSeconds, upward, upwardMaxDb, upwardRatio, upwardReleaseMs);
+                            splitSilenceSeconds, upward, upwardMaxDb, upwardRatio, upwardReleaseMs, peakControl, peakMaxDb);
         }
         bool operator==(const Settings& o) const { return all() == o.all(); }
         bool operator!=(const Settings& o) const { return ! (*this == o); }

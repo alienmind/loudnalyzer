@@ -73,6 +73,9 @@ namespace norm
         float trimDb = 0.0f;         // the part the user asked for
         float wantedGainDb = 0.0f;   // what the target asks for, before any limit
         float maxGainDb = 0.0f;      // more would push the true peak over the ceiling
+        float peakDb = 0.0f;         // peak control: how far the gain goes over that, for the limiter to take off
+        float peakLossDb = 0.0f;     // the loudness this costs
+        int peakSeconds = 0;         // and in how many seconds of the track
         float lossDb = 0.0f;         // loudness taken by the filters and the compressor
         float liftDb = 0.0f;         // upward compression: the most it adds to a quiet moment
         float liftedDb = 0.0f;       // and what that does for the loudness of the track
@@ -84,6 +87,9 @@ namespace norm
         std::array<float, numBands> correlation {};    // left against right, when stats.crossKnown
         float glueDb = 0.0f;                           // the same for the glue compressor
         std::vector<Advice> advice;                    // most important first, never empty
+
+        /** The gain that would reach the target, with what the limiter takes and upward compression adds. */
+        float neededGainDb() const { return wantedGainDb + peakLossDb - liftedDb; }
     };
 
     struct AlbumPlan

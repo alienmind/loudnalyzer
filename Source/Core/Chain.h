@@ -6,7 +6,8 @@
 namespace norm
 {
     /** Audio thread: low and high cut, 4 band compressor, one fixed gain per track, an
-        optional glue compressor, optional upward compression, and a true peak limiter as a safety net. No locks and no allocation after prepare(). */
+        optional glue compressor, optional upward compression, and a true peak limiter: a safety net, and what
+        takes the peaks off when peak control lets the gain go over the ceiling. No locks and no allocation after prepare(). */
     class Chain
     {
     public:

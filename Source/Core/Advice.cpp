@@ -21,8 +21,8 @@ namespace norm
 
             // Every place that would go over the ceiling with the gain the target asks for. Places
             // closer than 3 s are one event for whoever has to fix them.
-            const auto wanted = juce::jmin(p.wantedGainDb - p.liftedDb, s.maxGainDb);
-            const auto allowed = s.ceilingDb - wanted;
+            const auto wanted = juce::jmin(p.neededGainDb(), s.maxGainDb);
+            const auto allowed = s.ceilingDb + p.peakDb - wanted;   // peak control takes peakDb off by itself
             std::vector<PeakMoment> places;
             double lastOver = -100.0;
             for (const auto& m : p.stats.peakBySecond)
@@ -54,7 +54,7 @@ namespace norm
                 a.action = "Turn down " + juce::String(places.size() == 1 ? "one peak" : juce::String((int) places.size()) + " peaks")
                          + " in the mix: " + list.joinIntoString(", ");
                 a.why = "Only " + juce::String(places.size() == 1 ? "this place stops" : "these places stop")
-                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. The rest fits under the ceiling. On the DAW timeline: "
+                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. " + (p.peakDb > 0.0f ? "Peak control handles the rest" : "The rest fits under the ceiling") + ". On the DAW timeline: "
                       + onTimeline.joinIntoString(", ") + ".";
             }
             else
@@ -193,11 +193,10 @@ namespace norm
                     found = true;
                     const auto place = hz > 0.0 ? hertz(hz) : hertz(b == 0 ? 60.0 : from);
                     p.advice.push_back({ allThrough ? Priority::high : Priority::medium, {},
-                                         b == 0 ? "Make the bass mono below " + hertz(to) + ", or check the phase of what plays around " + place
-                                                : "Narrow what plays around " + place + ", or check its phase",
+                                         "Fix the phase of what plays around " + place + ": flip one side, change its delay, or use one side of that sound on both",
                                          "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.2 for "
                                              + juce::String(seconds) + " s, lowest " + juce::String(lowest, 2) + " at " + formatTime(t.peakBySecond[worst].time - t.start)
-                                             + ". On a mono speaker this gets quieter. Usual causes: wideners, chorus, doubled or delayed takes." });
+                                             + ". On a mono speaker this gets quieter or disappears, and narrowing it does not bring it back. Usual causes: wideners, chorus, doubled or delayed takes." });
                 }
                 else if (b == 0 && p.correlation[b] < 0.3f)
                 {
@@ -212,7 +211,7 @@ namespace norm
         {
             const auto& t = p.stats;
             if (! adviseMono(p, album.plan.crossovers) && t.correlation < -0.05f)
-                p.advice.push_back({ Priority::high, {}, "Check the track in mono and narrow the widest element, the bass first",
+                p.advice.push_back({ Priority::high, {}, "Check the track in mono and fix the phase of what disappears, the bass first",
                                      "Correlation is " + juce::String(t.correlation, 2) + ": left and right cancel each other on mono speakers." });
             if (std::abs(t.balanceDb) > 1.5f)
                 p.advice.push_back({ Priority::medium, {}, "Move the balance towards the " + juce::String(t.balanceDb > 0.0f ? "right" : "left"),
@@ -227,8 +226,8 @@ namespace norm
             if (compare && t.range > medianRange + 6.0f)
                 p.advice.push_back({ Priority::low, {}, "Check that the quiet parts are still heard, and automate them up in the mix if not",
                                      "LRA is " + oneDecimal(t.range) + " LU against " + oneDecimal(medianRange) + " for the album." });
-            if (p.wantedGainDb - p.liftedDb > s.maxGainDb + 0.05f)
-                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.wantedGainDb - p.liftedDb - s.maxGainDb) + " dB or more",
+            if (p.neededGainDb() > s.maxGainDb + 0.05f)
+                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.neededGainDb() - s.maxGainDb) + " dB or more",
                                      "The track is " + oneDecimal(p.wantedGainDb) + " dB under the target. Loudnalyzer adds " + juce::String(s.maxGainDb) + " dB at most." });
         }
     }
@@ -276,6 +275,12 @@ namespace norm
             advisePeaks(p, s);
             adviseTone(album, i, s, compare);
             adviseStereoAndDynamics(album, p, s, medianRange, compare, false);
+            const auto seconds = (int) p.stats.peakBySecond.size();
+            const auto manyPeaks = p.peakSeconds >= 5 && p.peakSeconds * 10 >= seconds;
+            const auto peaksTaken = "It takes up to " + oneDecimal(p.peakDb) + " dB off in " + juce::String(p.peakSeconds) + " of " + juce::String(seconds) + " s";
+            if (manyPeaks)
+                p.advice.push_back({ Priority::medium, {}, "Compare A and B: Peak control works in many places of this track",
+                                     peaksTaken + ". These are no longer a few peaks, so hits can lose their punch. A lower target or fewer peaks in the mix avoids it." });
             if (! p.stats.wholeHeard)
                 p.advice.push_back({ Priority::medium, {}, "Play this track from start to end",
                                      "Part of it, or the silence around it, was not measured, so its numbers can still change." });
@@ -285,6 +290,9 @@ namespace norm
                                      compare ? "Level, tone and stereo fit the rest of the album."
                                      : listeningAt >= 0.0 ? "Level and stereo are fine. It is compared with the album when you stop playing."
                                      : "Level and stereo are fine. Comparing the tone needs at least " + juce::String((int) minTracksToCompare) + " tracks." });
+            if (p.peakSeconds > 0 && ! manyPeaks)
+                p.advice.push_back({ Priority::low, {}, "Peak control makes this track " + oneDecimal(p.peakDb - p.peakLossDb) + " dB louder",
+                                     peaksTaken + ". The rest of the track only gets its gain." });
             if (p.liftedDb > 0.05f)
                 p.advice.push_back({ Priority::low, {}, "Upward compression makes this track " + oneDecimal(p.liftedDb) + " dB louder",
                                      "It adds up to " + oneDecimal(p.liftDb) + " dB to everything under the peaks, which stay where they are." });

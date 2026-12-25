@@ -151,7 +151,7 @@ namespace ai
             tracks.add(object({ { "track", (int) i + 1 }, { "length", norm::formatTime(t.end - t.start) },
                                 { "lufs", number(t.lufs) }, { "lra", number(t.range) }, { "shortTermMax", number(t.shortTermMax) },
                                 { "truePeak", number(t.truePeakDb) }, { "peakToLoudness", number(t.truePeakDb - t.lufs) },
-                                { "gain", number(p.gainDb) }, { "limitedByPeak", p.limitedByPeak }, { "upwardCompression", number(p.liftedDb) }, { "expectedLufs", number(p.expectedLufs) },
+                                { "gain", number(p.gainDb) }, { "limitedByPeak", p.limitedByPeak }, { "peakControl", number(p.peakDb) }, { "upwardCompression", number(p.liftedDb) }, { "expectedLufs", number(p.expectedLufs) },
                                 { "correlation", number(t.correlation, 2) }, { "balance", number(t.balanceDb) }, { "sideVsMid", number(t.widthDb) },
                                 { "bands", bands }, { "spectrumVsAlbum", spectrumHolder }, { "loudestPeaks", peaks }, { "findings", findings } }));
         }

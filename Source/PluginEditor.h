@@ -163,7 +163,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     Knob target, ceiling, lowCut, highCut, compression, silence, gap;
-    juce::ToggleButton upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
+    juce::ToggleButton peakToggle { "Peak control" }, upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
 
     AlbumOverview overview;
@@ -180,7 +180,7 @@ private:
     SplitPanel splitPanel { processor };
     AdvancedPanel advanced { processor.parameters };
     juce::Rectangle<int> logoArea, stepArea, modeArea, targetCard, soundCard, findCard, tableCard, statusArea, meterArea, adviceCard;
-    float limiterDb = 0.0f;
+    float limiterDb = 0.0f, limiterPlannedDb = 0.0f;   // both 0 or below
     int limiterHold = 0;
 
     juce::TooltipWindow tooltips { this, 600 };

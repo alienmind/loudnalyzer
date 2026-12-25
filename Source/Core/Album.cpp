@@ -420,15 +420,18 @@ namespace norm
 
     }
 
-    /** How much louder a track gets by upward compression, once raised by gainDb. */
-    static float liftedLoudness(const TrackStats& t, const Settings& s, float gainDb, float mostDb)
+    /** What the limiter and upward compression do to the loudness of a track, once raised by gainDb. The limiter takes
+        overDb at most: 0 when the gain leaves the peaks under the ceiling. Its release spreads over the next frames about
+        what it does not take from this one. */
+    static float shapedLoudness(const TrackStats& t, const Settings& s, float gainDb, float overDb, float liftDb)
     {
         double before = 0.0, after = 0.0;
         for (size_t i = 0; i < t.powerByPeak.size(); ++i)
         {
-            const auto peakDb = -79.75f + 0.5f * (float) i + gainDb;
+            const auto levelDb = -79.75f + 0.5f * (float) i + gainDb;
             before += t.powerByPeak[i];
-            after += t.powerByPeak[i] * dbToPower(upwardLiftDb(peakDb, s.ceilingDb, s.upwardRatio, mostDb));
+            const auto limited = juce::jlimit(0.0f, overDb, levelDb - s.ceilingDb);
+            after += t.powerByPeak[i] * dbToPower(upwardLiftDb(levelDb, s.ceilingDb, s.upwardRatio, liftDb) - limited);
         }
         return before > 0.0 ? (float) (10.0 * std::log10(after / before)) : 0.0f;
     }
@@ -597,7 +600,9 @@ namespace norm
 
             p.maxGainDb = s.ceilingDb - p.stats.truePeakDb;
             const auto most = juce::jmin(p.maxGainDb, s.maxGainDb);
-            common = juce::jmin(common, p.stats.lufs - p.lossDb + most + (s.upward ? liftedLoudness(p.stats, s, most, s.upwardMaxDb) : 0.0f));
+            const auto over = s.peakControl ? juce::jlimit(0.0f, s.peakMaxDb, s.maxGainDb - most) : 0.0f;
+            common = juce::jmin(common, p.stats.lufs - p.lossDb + most + over
+                                            + shapedLoudness(p.stats, s, most + over, over, s.upward ? s.upwardMaxDb : 0.0f));
         }
 
         album.commonLufs = common;
@@ -612,25 +617,50 @@ namespace norm
             const auto wanted = album.usedTarget - p.stats.lufs + p.lossDb + p.trimDb;
             p.wantedGainDb = wanted;
             p.gainDb = juce::jlimit(-24.0f, s.maxGainDb, juce::jmin(wanted, p.maxGainDb));
-            // Only what the gain cannot give, so tracks that reach the target stay as they are.
-            const auto missing = wanted - p.gainDb;
+            // Only what the gain cannot give, so tracks that reach the target stay as they are. Peak control goes first,
+            // because it touches a few moments only, and upward compression gives what is left.
+            auto missing = wanted - p.gainDb;
+            if (s.peakControl && missing > 0.05f)
+            {
+                const auto start = p.gainDb;
+                const auto wins = [&](float over) { return over + shapedLoudness(p.stats, s, start + over, over, 0.0f); };
+                p.peakDb = juce::jlimit(0.0f, s.peakMaxDb, s.maxGainDb - start);
+                if (wins(p.peakDb) > missing)
+                {
+                    auto low = 0.0f;
+                    for (int n = 0; n < 12; ++n)
+                    {
+                        const auto middle = 0.5f * (low + p.peakDb);
+                        (wins(middle) > missing ? p.peakDb : low) = middle;
+                    }
+                }
+                p.peakLossDb = p.peakDb - wins(p.peakDb);
+                p.gainDb = start + p.peakDb;
+                missing -= wins(p.peakDb);
+                for (const auto& m : p.stats.peakBySecond)
+                    p.peakSeconds += p.peakDb > 0.0f && m.db + p.gainDb > s.ceilingDb + 0.05f ? 1 : 0;
+            }
+            const auto lifted = [&](float most)
+            {
+                return shapedLoudness(p.stats, s, p.gainDb, p.peakDb, most) - shapedLoudness(p.stats, s, p.gainDb, p.peakDb, 0.0f);
+            };
             if (s.upward && missing > 0.05f)
             {
                 p.liftDb = s.upwardMaxDb;
-                p.liftedDb = liftedLoudness(p.stats, s, p.gainDb, p.liftDb);
+                p.liftedDb = lifted(p.liftDb);
                 if (p.liftedDb > missing)
                 {
                     auto low = 0.0f;
                     for (int n = 0; n < 12; ++n)
                     {
                         const auto middle = 0.5f * (low + p.liftDb);
-                        (liftedLoudness(p.stats, s, p.gainDb, middle) > missing ? p.liftDb : low) = middle;
+                        (lifted(middle) > missing ? p.liftDb : low) = middle;
                     }
-                    p.liftedDb = liftedLoudness(p.stats, s, p.gainDb, p.liftDb);
+                    p.liftedDb = lifted(p.liftDb);
                 }
             }
-            p.limitedByPeak = p.maxGainDb < juce::jmin(wanted - p.liftedDb, s.maxGainDb) - 0.05f;
-            p.expectedLufs = p.stats.lufs - p.lossDb + p.gainDb + p.liftedDb;
+            p.limitedByPeak = p.maxGainDb + p.peakDb < juce::jmin(p.neededGainDb(), s.maxGainDb) - 0.05f;
+            p.expectedLufs = p.stats.lufs - p.lossDb + p.gainDb - p.peakLossDb + p.liftedDb;
             plan.tracks[i].liftDb = p.liftDb;
 
             plan.tracks[i].from = i == 0 ? -1.0e9 : p.stats.cutBefore;

@@ -40,6 +40,9 @@ constexpr AdvancedParameter advancedParameters[] = {
     { "Glue", "glueLowCut", "Ignore bass below", 20.0f, 500.0f, 5.0f, "Hz", &norm::Settings::glueLowCutHz,
       "The bass does not make it work. The sound itself is not cut." },
 
+    { "Peak control", "peakMax", "Take off peaks at most", 0.5f, 6.0f, 0.1f, "dB", &norm::Settings::peakMaxDb,
+      "The most the limiter takes off a peak, and only in tracks that stay short of the target. More than 3 dB can be heard." },
+
     { "Upward compression", "upwardMax", "Lift at most", 0.5f, 6.0f, 0.1f, "dB", &norm::Settings::upwardMaxDb,
       "The most it adds, and only to tracks that stay short of the target. The highest peaks stay where they are." },
     { "Upward compression", "upwardRatio", "Ratio", 1.2f, 10.0f, 0.1f, ": 1", &norm::Settings::upwardRatio,
@@ -49,8 +52,8 @@ constexpr AdvancedParameter advancedParameters[] = {
 
     { "Level", "maxGain", "Raise at most", 0.0f, 24.0f, 0.5f, "dB", &norm::Settings::maxGainDb,
       "A song that needs more than this is better raised in the mix. The ceiling always comes first." },
-    { "Level", "limiterRelease", "Safety limiter release", 10.0f, 1000.0f, 10.0f, "ms", &norm::Settings::limiterReleaseMs,
-      "Only matters when the safety limiter works, which it should not." },
+    { "Level", "limiterRelease", "Limiter release", 10.0f, 1000.0f, 10.0f, "ms", &norm::Settings::limiterReleaseMs,
+      "How soon the limiter lets go after a peak. Without Peak control it should have nothing to do." },
 
     { "Split tracks", "splitSilence", "Silence kept", 0.0f, 5.0f, 0.1f, "s", &norm::Settings::splitSilenceSeconds,
       "Before and after each song, as far as the gap allows." },

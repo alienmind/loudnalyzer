@@ -50,6 +50,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::create
     layout.add(makeFloat(gapId, "Shortest gap", 0.2f, 10.0f, 0.1f, d.minGapSeconds, "s"));
     layout.add(makeBool(glueId, "Glue", d.glue));
     layout.add(makeBool(upwardId, "Upward compression", d.upward));   // "equalTracks" was a switch in the betas: do not use that id again
+    layout.add(makeBool(peakId, "Peak control", d.peakControl));
     for (const auto& a : advancedParameters)
     {
         juce::NormalisableRange<float> range(a.from, a.to, a.step);
@@ -76,7 +77,9 @@ LoudnalyzerProcessor::LoudnalyzerProcessor()
 LoudnalyzerProcessor::~LoudnalyzerProcessor()
 {
     engineer.stop();
-    stopThread(5000);
+    // No time limit: JUCE kills a thread that is late, and one killed while it holds a lock of Windows freezes the whole
+    // DAW. On a busy computer this thread can be late, its priority is low. run() always ends.
+    stopThread(-1);
 }
 
 void LoudnalyzerProcessor::run()
@@ -101,6 +104,7 @@ Settings LoudnalyzerProcessor::readSettings() const
     s.maxCompressionDb = get(compressionId);
     s.glue = get(glueId) >= 0.5f;
     s.upward = get(upwardId) >= 0.5f;
+    s.peakControl = get(peakId) >= 0.5f;
     s.silenceLufs = get(silenceId);
     s.minGapSeconds = get(gapId);
     for (const auto& a : advancedParameters)

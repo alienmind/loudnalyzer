@@ -1,7 +1,7 @@
 // LoudnalyzerTests: runs the real plugin (processor and editor) with a fake host.
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
-//        LoudnalyzerTests <section>            one of: meters album mono dsp editing split player advanced advice ai
+//        LoudnalyzerTests <section>            one of: meters album mono dsp upward peaks stereo follow editing split player tracks advanced advice ai
 //        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | split | advanced | ai | empty | small] draws the editor with a made-up album
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -461,6 +461,108 @@ namespace
         auto q = makePlugin(rate);
         q->setStateInformation(state.getData(), (int) state.getSize());
         check(q->readSettings() == p->readSettings() && q->readSettings().upward, "saved with the project");
+    }
+
+    void testPeakControl()
+    {
+        std::cout << "Peak control" << std::endl;
+        constexpr double rate = 48000.0;
+        auto album = makeAlbum(rate);
+        // Three short hits in track 2 that stand far over the rest of it.
+        for (auto at : { 28.35, 34.35, 40.35 })
+            for (int i = 0; i < 960; ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                    album.addSample(ch, (int) (at * rate) + i, 0.8f * std::exp(-(float) i / 300.0f) * (float) std::sin(i * 0.05));
+        auto p = makePlugin(rate);
+        play(*p, album);
+        check(! p->readSettings().peakControl, "off by default");
+        set(*p, LoudnalyzerProcessor::multibandId, 0.0f);
+        set(*p, LoudnalyzerProcessor::edgeId, 0.0f);
+        set(*p, LoudnalyzerProcessor::modeId, 1.0f);
+        const auto latency = p->getLatencySamples();
+
+        set(*p, LoudnalyzerProcessor::targetId, -26.0f);
+        play(*p, album);
+        const auto easy = play(*p, album);
+        set(*p, LoudnalyzerProcessor::peakId, 1.0f);
+        const auto alsoEasy = play(*p, album);
+        auto same = true;
+        for (int i = 0; i < easy.getNumSamples() && same; ++i)
+            same = easy.getSample(0, i) == alsoEasy.getSample(0, i);
+        check(same, "tracks that reach the target stay as they are, bit for bit");
+
+        // 2 dB more than the peaks of track 2 allow.
+        const auto before = p->getView()->album.tracks[1];
+        set(*p, LoudnalyzerProcessor::targetId, before.stats.lufs + before.maxGainDb + 2.0f);
+        const auto target = p->readSettings().targetLufs;
+        p->chain.takeLimiterReduction();
+        allocations = 0;
+        const auto out = play(*p, album);
+        const auto limited = p->chain.takeLimiterReduction();
+        auto view = p->getView();
+        const auto t = view->album.tracks[1];
+        check(allocations == 0, "no allocation in processBlock");
+        checkNear(t.expectedLufs, target, 0.05, "a track with a few peaks is planned to reach the target");
+        checkNear(view->results[1].lufs, target, 0.3, "and does");
+        check(! t.limitedByPeak && t.peakDb > 1.9f && t.peakDb < 3.0f && t.peakSeconds == 3, "takes " + juce::String(t.peakDb, 2) + " dB off in " + juce::String(t.peakSeconds) + " s");
+        check(limited < -1.5f && limited > -t.peakDb - 0.1f, "the limiter takes no more than planned: " + juce::String(limited, 2) + " dB");
+        check(view->results[1].truePeakDb <= -0.9f, "peak under the ceiling: " + juce::String(view->results[1].truePeakDb, 2));
+        auto off = 0.0f;
+        for (const auto s : { 26.0, 30.0, 32.0, 37.0, 42.0 })
+            off = juce::jmax(off, std::abs(gainInDb(album, out, latency, rate, s, s + 1.0) - t.gainDb));
+        check(off < 0.01f, "away from the peaks the track gets its gain and nothing else");
+
+        // More than it may do.
+        set(*p, LoudnalyzerProcessor::targetId, -8.0f);
+        view = p->getView();
+        checkNear(view->album.tracks[1].peakDb, 3.0, 0.001, "never more than the cap");
+        check(view->album.tracks[1].limitedByPeak, "and says that peaks still hold the track back");
+        auto most = 0.0f;
+        for (const auto& track : view->album.tracks)
+            most = juce::jmax(most, track.gainDb);
+        check(most <= 12.0f, "Raise at most still holds");
+        const auto& advice = view->album.tracks[1].advice;
+        check(std::any_of(advice.begin(), advice.end(), [](const Advice& a) { return a.why.startsWith("It takes up to 3.0 dB off"); }), "the advice says what it takes");
+        const auto alone = view->album.tracks[1].expectedLufs;
+
+        // Together with upward compression, gentle and at its hardest.
+        set(*p, LoudnalyzerProcessor::upwardId, 1.0f);
+        check(p->getView()->album.tracks[1].expectedLufs > alone + 0.2f, "Upward compression adds what is still missing");
+        for (const auto hard : { false, true })
+        {
+            if (hard)
+                for (const auto& [id, value] : { std::pair("peakMax", 6.0f), std::pair("limiterRelease", 10.0f), std::pair("upwardRatio", 10.0f), std::pair("upwardMax", 6.0f) })
+                    set(*p, id, value);
+            allocations = 0;
+            play(*p, album);
+            view = p->getView();
+            const juce::String name = hard ? "both, hardest: " : "both: ";
+            check(allocations == 0, name + "no allocation in processBlock");
+            for (size_t i = 0; i < 3; ++i)
+            {
+                check(view->results[i].truePeakDb <= -0.9f, name + "peak under the ceiling: " + juce::String(view->results[i].truePeakDb, 2));
+                checkNear(view->results[i].lufs, view->album.tracks[i].expectedLufs, hard ? 1.5 : 0.6, name + "track " + juce::String((int) i + 1) + ", LUFS as expected");
+            }
+        }
+
+        // The loudest common target is one that all of them really reach.
+        for (const auto both : { false, true })
+        {
+            set(*p, LoudnalyzerProcessor::upwardId, both ? 1.0f : 0.0f);
+            set(*p, LoudnalyzerProcessor::targetId, -8.0f);
+            const auto common = std::floor(p->getView()->album.commonLufs * 10.0f) / 10.0f;
+            set(*p, LoudnalyzerProcessor::targetId, common);
+            auto lowest = 0.0f;
+            for (const auto& track : p->getView()->album.tracks)
+                lowest = juce::jmin(lowest, track.expectedLufs);
+            checkNear(lowest, common, 0.06, juce::String(both ? "both" : "alone") + ": every track reaches the common target");
+        }
+
+        juce::MemoryBlock state;
+        p->getStateInformation(state);
+        auto q = makePlugin(rate);
+        q->setStateInformation(state.getData(), (int) state.getSize());
+        check(q->readSettings() == p->readSettings() && q->readSettings().peakControl, "saved with the project");
     }
 
     void testMono()
@@ -1014,7 +1116,7 @@ namespace
         for (const auto& [id, value] : { std::pair("bandOverRatio", 6.0f), std::pair("bandPeakRatio", 6.0f), std::pair("bandLoudPart", 50.0f),
                                          std::pair("bandAttack", 1.0f), std::pair("bandRelease", 20.0f), std::pair("glueRatio", 6.0f),
                                          std::pair("gluePart", 90.0f), std::pair("glueTime", 50.0f), std::pair("limiterRelease", 10.0f),
-                                         std::pair("upwardMax", 6.0f), std::pair("upwardRatio", 10.0f), std::pair("upwardRelease", 20.0f) })
+                                         std::pair("upwardMax", 6.0f), std::pair("upwardRatio", 10.0f), std::pair("upwardRelease", 20.0f), std::pair("peakMax", 6.0f) })
             set(*p, id, value);
         set(*p, LoudnalyzerProcessor::modeId, 1.0f);
         allocations = 0;
@@ -1375,6 +1477,7 @@ namespace
         {
             set(*p, LoudnalyzerProcessor::modeId, 0.0f);
             set(*p, LoudnalyzerProcessor::upwardId, 1.0f);
+            set(*p, LoudnalyzerProcessor::peakId, 1.0f);
             play(*p, album, 0, (int) (40.0 * 48000.0), false);
         }
         else if (extra == "empty" || extra == "small")
@@ -1430,6 +1533,7 @@ int main(int argc, char* argv[])
         { "mono", [] { testAlbum(44100.0, 1); } },
         { "dsp", [] { testSplitIsFlat(); testLimiter(); testScope(); } },
         { "upward", testUpward },
+        { "peaks", testPeakControl },
         { "stereo", testMono },
         { "follow", testFollow },
         { "editing", [] { testEditing(); testProfiles(); } },

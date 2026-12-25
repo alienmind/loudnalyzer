@@ -126,7 +126,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Off for now: GitHub often has no macOS runner free, and that held up the release. Start the workflow by hand to run it.
+  # To bring it back: remove this condition, add macos to the needs of the release, and its part to the notes.
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -183,7 +186,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, windows-32bit, windows7, macos]
+    needs: [windows, windows-32bit, windows7]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -198,7 +201,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<EOF
-          Loudnalyzer $VERSION for Windows 10 or later, Windows 7 and 8 (separate files), and macOS (universal: Apple Silicon and Intel).
+          Loudnalyzer $VERSION for Windows 10 or later, and Windows 7 and 8 (separate files). There is no macOS version of this release.
 
           This is an early version. Keep a copy of your project, and listen to every export before you publish it.
 
@@ -209,11 +212,7 @@ jobs:
           - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit-vst3.zip\` or \`-32bit-\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet. Install only one version on a computer.
           - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the Windows 7 ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
 
-          **macOS**
-          - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`. Not signed or notarized: open it once, then allow it in System Settings > Privacy & Security.
-          - **VST3 and AU**: or unzip and copy \`Loudnalyzer.vst3\` into \`~/Library/Audio/Plug-Ins/VST3\` and \`Loudnalyzer.component\` into \`~/Library/Audio/Plug-Ins/Components\`, then run \`xattr -dr com.apple.quarantine <bundle>\` for each.
-
-          **AAX (experimental, both platforms)**: never tested in Pro Tools and not PACE-signed, so it loads only in Pro Tools Developer.
+          **AAX (experimental)**: never tested in Pro Tools and not PACE-signed, so it loads only in Pro Tools Developer.
 
           See the [README](https://github.com/$GITHUB_REPOSITORY#readme).
           EOF

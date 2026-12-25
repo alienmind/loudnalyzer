@@ -2,12 +2,16 @@
 
 ![Loudnalyzer](doc/logo.jpg)
 
-Loudness normalizer and analyzer for whole albums. Put it last on the master channel, play the
-album once, and it finds the tracks, measures them and proposes one gain per track so they all
-sit at a comparable loudness. VST3, AU and AAX.
+**Gentle mastering for whole albums.** Loudnalyzer brings your songs to a comparable loudness, keeps
+peaks under the ceiling and tidies the sound lightly, while leaving the dynamics of each song as intact
+as possible. VST3, AU and AAX.
 
-It is not a mastering suite. Each track gets **one fixed gain**, changed only in the silence
-between tracks, so every track keeps its dynamics. Peaks never go over the ceiling you set.
+Put it last on the master channel and play the album once. It finds the tracks, measures them and gives
+each one **one fixed gain**, changed only in the silence between tracks. Compression is gentle and capped,
+and you can compare original and corrected at the same volume.
+
+It is not a full mastering suite: there is no EQ, and it does not take part in the loudness war. Start
+from mixes you already like.
 
 Status: 0.1.0 beta. Tried in Ableton Live on Windows: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
@@ -52,6 +56,7 @@ Copy table puts everything on the clipboard for a spreadsheet, for doing the cha
 |---|---|
 | Target | Integrated loudness for every track. A profile fills in target and ceiling |
 | Ceiling | True peak limit, your headroom. A track that would go over is raised less |
+| Peak control | Off by default. For tracks that a few peaks keep short of the target: raises them further and lets the limiter take those peaks off, by 3 dB at most. Tracks that reach the target are not touched. With Upward compression on too, it goes first |
 | Upward compression | Off by default. For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
 | Low and high cut | 12 dB per octave, the same for the whole album |
 | Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
@@ -71,10 +76,11 @@ Max compression and the ceiling hold whatever is set here.
 | Attack, Release | 30 ms, 250 ms | Multiband |
 | Glue: Ratio, Works on the loudest | 2 : 1, 50 % | The threshold follows from the share, for each song |
 | Glue: Speed, Ignore bass below | 300 ms, 100 Hz | |
+| Take off peaks at most | 3 dB | Peak control. More than this can be heard |
 | Upward: Lift at most, Ratio | 3 dB, 2 : 1 | Counted down from the ceiling. A higher ratio makes the track denser |
 | Upward: Release | 150 ms | How soon the lift is back after a peak |
 | Raise at most | 12 dB | Beyond this the mix is the better place |
-| Safety limiter release | 100 ms | |
+| Limiter release | 100 ms | How soon the limiter lets go after a peak |
 | Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
 
 **Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
@@ -93,8 +99,8 @@ and turns to Custom when you change either number.
 
 These are the levels the services play at, not delivery rules. They change: check before a release.
 
-A true peak limiter sits at the end as a safety net. The gains are chosen so it should not work;
-the meter shows it when it does.
+A true peak limiter sits at the end. Without Peak control it is a safety net: the gains are chosen so it
+should not work. With it, the limiter takes off what was planned. The meter turns amber, then red, when it takes more.
 
 ## Comparing original and corrected
 
@@ -145,6 +151,19 @@ that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local serve
 - The answers are saved with the project. They are advice: the AI changes nothing.
 
 The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
+
+## What comes next
+
+Plans, not promises. Each one off by default, with a cap, and to be heard in A/B:
+
+1. **More exact levels**: measure the corrected sound from the recording, then fine-tune the gain.
+2. **Leave a song alone**: a switch per song for only the gain, for the interlude that is meant to sound different.
+3. **Mono repair**: bring back what cancels on a mono speaker, only in the band where it happens.
+4. **Tone match**: a small, wide EQ per song, for the one that is duller or boomier than the rest of the album.
+5. **Reference**: a finished album next to yours, as a picture.
+6. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
+
+Not planned: saturation, widening, or making things as loud as possible. Details are in [doc/TODO.md](doc/TODO.md).
 
 ## Limits
 
@@ -212,7 +231,8 @@ configure with `-DLOUDNALYZER_COPY_AFTER_BUILD=ON`:
 
 For a release add `-DLOUDNALYZER_LTO=ON`: smaller and faster code, but links take minutes.
 
-GitHub builds and tests both platforms on every push to `main`. Pushing a tag `v*` also makes a
+GitHub builds and tests Windows on every push to `main`. macOS only when the workflow is started by hand,
+for now, so new releases have no macOS files. Pushing a tag `v*` also makes a
 release with installers and zips; a tag with a suffix, like `v0.1.0-beta1`, is a pre-release. See
 [installer/README.md](installer/README.md).
 
