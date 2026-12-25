@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "PdfReport.h"
 #include <algorithm>
 #include <numeric>
 
@@ -24,7 +25,7 @@ namespace
 
     juce::String level(float v) { return v <= silenceDb + 0.5f ? juce::String("-") : juce::String(v, 1); }
 
-    enum Column { number = 1, start, length, lufs, range, peak, correlation, gain, trim, result, resultPeak, recommendation, width, balance };
+    enum Column { number = 1, start, length, lufs, range, peak, correlation, gain, trim, result, resultPeak, recommendation, width, balance, title };
 
     class TrimSlider : public juce::Slider
     {
@@ -41,6 +42,22 @@ namespace
         }
         /** The text box is made by the look of the window, which is not known before. */
         void parentHierarchyChanged() override { juce::Slider::lookAndFeelChanged(); }
+        int row = 0;
+    };
+
+    /** A click works on the row, as in the other cells. A double click edits. */
+    class TitleLabel : public juce::Label
+    {
+    public:
+        TitleLabel()
+        {
+            setEditable(false, true);
+            setFont(uiFont(13.0f));
+            setMinimumHorizontalScale(1.0f);
+            setTooltip("Double-click to type the title of this song. The split files use it too.");
+        }
+        void mouseDown(const juce::MouseEvent& e) override { onClick(row, e); }
+        std::function<void(int, const juce::MouseEvent&)> onClick;
         int row = 0;
     };
 }
@@ -60,8 +77,10 @@ AlbumOverview::AlbumOverview()
     playButton.setTooltip("Plays the selected song here, while the DAW is stopped. Click the graph to play from any place.");
     originalButton.setTooltip("The sound as it came in.");
     correctedButton.setTooltip("The sound as Correct the sound would export it, with the settings of this moment.");
+    differenceButton.setTooltip("Only what the correction changes in the sound: B without A. Hear what the compressors take away and what Mono repair\n"
+                                "or Tone match add. Silence means that only the gain works here. The low and high cut are not part of it.");
     sameToggle.setTooltip("Off: you hear the real difference, volume included.\nOn: both play equally loud, so you hear only what the compression does to the tone.\nThe export does not change.");
-    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &sameToggle })
+    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &differenceButton, &sameToggle })
         addChildComponent(b);
 
     inButton.setTooltip("Zooms in. The mouse wheel does it too, at the mouse. Shift and the wheel move sideways.");
@@ -149,6 +168,8 @@ void AlbumOverview::resized()
     originalButton.setBounds(row.removeFromLeft(88));
     row.removeFromLeft(4);
     correctedButton.setBounds(row.removeFromLeft(100));
+    row.removeFromLeft(4);
+    differenceButton.setBounds(row.removeFromLeft(100));
     row.removeFromLeft(12);
     sameToggle.setBounds(row.removeFromLeft(130).reduced(0, 3));
     infoArea = row.withTrimmedLeft(12).withTrimmedRight(12);
@@ -162,12 +183,13 @@ void AlbumOverview::setPlayer(const PlayerState& state)
         follow(player.seconds, state.seconds);
     player = state;
     recordToggle.setToggleState(player.recording, juce::dontSendNotification);
-    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &sameToggle })
+    for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &differenceButton, &sameToggle })
         b->setVisible(player.shown);
     playButton.setButtonText(player.playing ? "Stop" : "Play");
     playButton.setEnabled(player.playing || player.canPlay);
-    originalButton.setToggleState(! player.corrected, juce::dontSendNotification);
-    correctedButton.setToggleState(player.corrected, juce::dontSendNotification);
+    correctedButton.setToggleState(player.corrected && ! player.difference, juce::dontSendNotification);
+    originalButton.setToggleState(! player.corrected && ! player.difference, juce::dontSendNotification);
+    differenceButton.setToggleState(player.difference, juce::dontSendNotification);
     repaint();
 }
 
@@ -321,7 +343,7 @@ void AlbumOverview::paint(juce::Graphics& g)
     {
         g.setColour(dim);
         g.setFont(uiFont(12.0f));
-        g.drawText(player.info, player.shown ? infoArea : infoArea.withLeft(82), juce::Justification::centredLeft, true);
+        g.drawFittedText(player.info, player.shown ? infoArea.expanded(0, 4) : infoArea.withLeft(82), juce::Justification::centredLeft, 2, 0.85f);
     }
     const auto area = plotArea();
     if (view == nullptr || view->album.tracks.empty())
@@ -686,7 +708,10 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     applyButton.onClick = [this] { setMode(1); };
     clearButton.onClick = [this] { processor.clearAlbum(); };
     copyButton.onClick = [this] { juce::SystemClipboard::copyTextToClipboard(processor.getReport()); };
-    for (juce::Button* b : std::initializer_list<juce::Button*> { &measureButton, &applyButton, &clearButton, &copyButton, &splitButton, &advancedButton })
+    pdfButton.setTooltip("Saves everything as a PDF to read, print or send: the table, all recommendations, and for each track its loudness and\n"
+                         "spectrum with the places they are about.");
+    pdfButton.onClick = [this] { savePdf(); };
+    for (juce::Button* b : std::initializer_list<juce::Button*> { &measureButton, &applyButton, &clearButton, &copyButton, &pdfButton, &splitButton, &advancedButton })
         addAndMakeVisible(b);
     advancedButton.setTooltip("Ratios, times and limits of Multiband, Glue, Peak control, Upward compression, the gains and the split files.");
     advancedButton.onClick = [this] { advanced.open(); };
@@ -744,6 +769,11 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     setUpToggle(glueToggle, P::glueId, "One slow, gentle compressor over the whole sound, set for each song. Together with Multiband it\n"
                                        "stays within Max compression. Leave it off when a glue compressor already sits before Loudnalyzer.");
 
+    setUpToggle(monoToggle, P::monoId, "For songs where left and right cancel on a mono speaker: puts part of the sides into the middle, turned so that it\n"
+                                       "cannot cancel, only in the bands that need it. They get a little narrower in stereo. Other songs are not touched.");
+    setUpToggle(toneToggle, P::toneId, "A small fixed EQ for each song that is darker, brighter or bassier than the rest of the album, by 2 dB at most.\n"
+                                       "Songs that fit, or are far away on purpose, are not touched. Needs 3 songs. The limit is in Advanced.");
+
     overview.onClick = [this](int track, double seconds)
     {
         table.selectRow(track);
@@ -760,8 +790,15 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
             processor.playFrom(view->album.tracks[(size_t) selected].stats.start);
         updatePlayer();
     };
-    overview.originalButton.onClick = [this] { processor.player.corrected = false; updatePlayer(); };
-    overview.correctedButton.onClick = [this] { processor.player.corrected = true; updatePlayer(); };
+    const auto hear = [this](bool corrected, bool difference)
+    {
+        processor.player.corrected = corrected;
+        processor.player.difference = difference;
+        updatePlayer();
+    };
+    overview.originalButton.onClick = [hear] { hear(false, false); };
+    overview.correctedButton.onClick = [hear] { hear(true, false); };
+    overview.differenceButton.onClick = [hear] { hear(true, true); };
     overview.sameToggle.onClick = [this] { processor.player.sameLoudness = overview.sameToggle.getToggleState(); };
     overview.sameToggle.setToggleState(processor.player.sameLoudness, juce::dontSendNotification);
     overview.detailToggle.onClick = [this]
@@ -787,6 +824,7 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     auto& header = table.getHeader();
     constexpr auto columnFlags = juce::TableHeaderComponent::visible | juce::TableHeaderComponent::resizable;
     header.addColumn("#", number, 30, 30, 60, columnFlags);
+    header.addColumn("Title", title, 120, 60, 400, columnFlags & ~juce::TableHeaderComponent::visible);
     header.addColumn("Start", start, 52, 40, 90, columnFlags);
     header.addColumn("Length", length, 54, 40, 90, columnFlags);
     header.addColumn("LUFS", lufs, 54, 40, 90, columnFlags);
@@ -870,6 +908,7 @@ void LoudnalyzerEditor::refresh()
         table.repaint();
     }
 
+    showTitles();
     followListening();
 
     const auto reduction = processor.takeLimiterReduction();
@@ -918,6 +957,7 @@ void LoudnalyzerEditor::updatePlayer()
     s.shown = s.recording && applying;   // Listen changes nothing, so there is nothing to compare
     s.playing = p.isPlaying();
     s.corrected = p.corrected;
+    s.difference = p.difference;
     s.seconds = s.playing ? p.getSeconds() : -1.0;
     const auto hostPlays = processor.live.playing.load();
     s.canPlay = ! hostPlays && juce::isPositiveAndBelow(selected, (int) tracks.size()) && p.has(tracks[(size_t) selected].stats.start);
@@ -959,6 +999,52 @@ void LoudnalyzerEditor::showDetail(int which)
         panels[i]->setVisible(i == which);
         detailButtons[(size_t) i].setToggleState(i == which, juce::dontSendNotification);
     }
+}
+
+/** The column is only there when it has something to show. */
+void LoudnalyzerEditor::showTitles()
+{
+    const auto now = processor.getTitles();
+    if (now == titles)
+        return;
+    titles = now;
+    table.getHeader().setColumnVisible(title, titles.joinIntoString({}).trim().isNotEmpty());
+    table.updateContent();
+    table.repaint();
+}
+
+void LoudnalyzerEditor::editTitle(int row)
+{
+    table.getHeader().setColumnVisible(title, true);
+    table.updateContent();
+    table.scrollToEnsureRowIsOnscreen(row);
+    if (auto* label = dynamic_cast<TitleLabel*>(table.getCellComponent(title, row)))
+        label->showEditor();
+}
+
+void LoudnalyzerEditor::savePdf()
+{
+    const auto album = processor.getAlbumText("fileAlbum").trim();
+    const auto name = juce::File::createLegalFileName((album.isNotEmpty() ? album : juce::String("Album")) + " - Loudnalyzer report.pdf");
+    auto folder = juce::File(processor.getOption("reportFolder").toString().isNotEmpty() ? processor.getOption("reportFolder").toString() : juce::String());
+    if (! folder.isDirectory())
+        folder = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+    chooser = std::make_unique<juce::FileChooser>("Save the report", folder.getChildFile(name), "*.pdf");
+    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [this](const juce::FileChooser& c)
+                         {
+                             if (c.getResult() == juce::File())
+                                 return;
+                             const auto file = c.getResult().withFileExtension("pdf");
+                             const ReportTexts texts { processor.getAlbumText("fileArtist").trim(), processor.getAlbumText("fileAlbum").trim(),
+                                                       juce::Time::getCurrentTime().formatted("%Y-%m-%d"), processor.getTitles() };
+                             const auto report = makePdfReport(*processor.getView(), processor.readSettings(), texts);
+                             const auto done = file.replaceWithData(report.getData(), report.getSize());
+                             if (done)
+                                 processor.setOption("reportFolder", file.getParentDirectory().getFullPathName());
+                             saved = done ? "Saved " + file.getFileName() + "." : "Could not write " + file.getFullPathName() + ". Is it open in another program?";
+                             savedAt = juce::Time::getMillisecondCounter();
+                         });
 }
 
 bool LoudnalyzerEditor::hasNotes(int track) const
@@ -1020,6 +1106,8 @@ void LoudnalyzerEditor::showAdvice()
 
 juce::String LoudnalyzerEditor::statusText() const
 {
+    if (saved.isNotEmpty() && juce::Time::getMillisecondCounter() - savedAt < 8000)
+        return saved;
     if (! processor.live.hasTimeline)
         return "This host gives no timeline position: Loudnalyzer cannot tell the tracks apart here.";
     if (processor.getLostFrames() > 0)
@@ -1029,6 +1117,8 @@ juce::String LoudnalyzerEditor::statusText() const
         return "Listening. Tracks are compared with the album when you stop playing.";
     if (album.tracks.empty())
         return "Put Loudnalyzer last on the master, choose 1 Listen and play the whole album.";
+    if (processor.isMeasuringLevels())
+        return "Measuring the exact levels from the recording. The gains can still change a little.";
 
     const auto target100 = processor.parameters.getRawParameterValue(LoudnalyzerProcessor::targetId)->load();
     auto s = juce::String((int) album.tracks.size()) + (album.tracks.size() == 1 ? " track. " : " tracks. ");
@@ -1151,7 +1241,11 @@ void LoudnalyzerEditor::resized()
         }
     };
     place(targetCard, { &target, &ceiling });
-    place(soundCard, { &lowCut, &highCut, &compression });
+    // The switches row is full, so the two newest stand at the end of the numbers.
+    auto column = soundCard.reduced(12, 0).withTrimmedTop(34).withTrimmedBottom(6).removeFromRight(112);
+    place(soundCard.withTrimmedRight(122), { &lowCut, &highCut, &compression });
+    monoToggle.setBounds(column.removeFromTop(column.getHeight() / 2).withSizeKeepingCentre(112, 18));
+    toneToggle.setBounds(column.withSizeKeepingCentre(112, 18));
     place(findCard, { &silence, &gap });
     auto switches = soundCard.reduced(12, 0).withTrimmedTop(8).withHeight(18);
     advancedButton.setBounds(switches.removeFromRight(84).expanded(0, 2));
@@ -1179,7 +1273,9 @@ void LoudnalyzerEditor::resized()
     auto header = area.removeFromTop(36).reduced(12, 6);
     clearButton.setBounds(header.removeFromRight(142));
     header.removeFromRight(6);
-    copyButton.setBounds(header.removeFromRight(94));
+    copyButton.setBounds(header.removeFromRight(80));
+    header.removeFromRight(6);
+    pdfButton.setBounds(header.removeFromRight(94));
     statusArea = header.withTrimmedLeft(62).withTrimmedRight(8);
     table.setBounds(area.reduced(6, 0).withTrimmedBottom(6));
 
@@ -1257,7 +1353,7 @@ void LoudnalyzerEditor::paintCell(juce::Graphics& g, int row, int column, int w,
             colour = std::abs(p.stats.balanceDb) > 1.5f ? amber : text;
             break;
         case gain:
-            s = signedNumber(p.gainDb) + " dB";
+            s = signedNumber(p.gainDb) + (p.gainOnly ? " only" : " dB");
             colour = amber;
             bold = true;
             break;
@@ -1287,14 +1383,37 @@ void LoudnalyzerEditor::paintCell(juce::Graphics& g, int row, int column, int w,
 
 juce::Component* LoudnalyzerEditor::refreshComponentForCell(int row, int column, bool, juce::Component* existing)
 {
-    if (column != trim || ! juce::isPositiveAndBelow(row, getNumRows()))
+    if ((column != trim && column != title) || ! juce::isPositiveAndBelow(row, getNumRows()))
     {
         delete existing;
         return nullptr;
     }
-    auto* slider = static_cast<TrimSlider*>(existing);
+    if (column == title)
+    {
+        auto* label = dynamic_cast<TitleLabel*>(existing);
+        if (label == nullptr)
+        {
+            delete existing;
+            label = new TitleLabel();
+            label->onClick = [this](int clicked, const juce::MouseEvent& e)
+            {
+                table.selectRow(clicked);
+                if (e.mods.isPopupMenu())
+                    showTrackMenu(clicked);
+            };
+            label->onTextChange = [this, label] { processor.setTitle(label->row, label->getText()); };
+        }
+        if (label->row != row)
+            label->hideEditor(true);
+        label->row = row;
+        if (! label->isBeingEdited())
+            label->setText(titles[row], juce::dontSendNotification);
+        return label;
+    }
+    auto* slider = dynamic_cast<TrimSlider*>(existing);
     if (slider == nullptr)
     {
+        delete existing;
         slider = new TrimSlider();
         slider->onValueChange = [this, slider]
         {
@@ -1317,22 +1436,50 @@ void LoudnalyzerEditor::selectedRowsChanged(int row)
 
 void LoudnalyzerEditor::cellClicked(int row, int, const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu() || ! juce::isPositiveAndBelow(row, getNumRows()))
+    if (e.mods.isPopupMenu())
+        showTrackMenu(row);
+}
+
+void LoudnalyzerEditor::showTrackMenu(int row)
+{
+    if (! juce::isPositiveAndBelow(row, getNumRows()))
         return;
 
     // The tracks can change while the menu is open, so keep the one that was clicked.
     const auto stats = view->album.tracks[(size_t) row].stats;
-    const auto joined = std::any_of(view->joins.begin(), view->joins.end(), [&](double t) { return t > stats.start && t < stats.end; });
+    const auto gainOnly = view->album.tracks[(size_t) row].gainOnly;
+    const auto joined = (int) std::count_if(view->joins.begin(), view->joins.end(), [&](double t) { return t > stats.start && t < stats.end; });
     juce::PopupMenu menu;
+    menu.addItem(3, "Type the title");
+    menu.addItem(4, "Only the gain for this track, leave its sound alone", true, gainOnly);
+    menu.addSeparator();
     menu.addItem(1, "Join with next track (the silence belongs to the song)", row + 1 < getNumRows());
-    menu.addItem(2, "Split again", joined);
+    menu.addItem(2, "Split again", joined > 0);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&table).withMousePosition(),
-                       [safe = juce::Component::SafePointer<LoudnalyzerEditor>(this), stats](int choice)
+                       [safe = juce::Component::SafePointer<LoudnalyzerEditor>(this), stats, row, gainOnly, joined](int choice)
                        {
                            if (safe == nullptr)
                                return;
-                           if (choice == 1) safe->processor.joinWithNext(stats);
-                           if (choice == 2) safe->processor.splitAgain(stats);
+                           // The titles below move along, unless the list already was the one of the album as it is going to be.
+                           auto names = safe->processor.getTitles();
+                           const auto tracks = safe->getNumRows();
+                           if (choice == 1)
+                           {
+                               safe->processor.joinWithNext(stats);
+                               if (names.size() >= tracks)
+                                   names.remove(row + 1);
+                           }
+                           if (choice == 2)
+                           {
+                               safe->processor.splitAgain(stats);
+                               if (names.size() > row + 1 && names.size() <= tracks)
+                                   for (int i = 0; i < joined; ++i)
+                                       names.insert(row + 1, {});
+                           }
+                           if (choice == 1 || choice == 2)
+                               safe->processor.setAlbumText(LoudnalyzerProcessor::titlesText, names.joinIntoString("\n"));
+                           if (choice == 3) safe->editTitle(row);
+                           if (choice == 4) safe->processor.setGainOnly(stats, ! gainOnly);
                        });
 }
 
@@ -1353,6 +1500,8 @@ juce::String LoudnalyzerEditor::getCellTooltip(int row, int column)
         return "Up to " + signedNumber(p.maxGainDb) + " dB fits under the ceiling."
              + (p.peakSeconds > 0 ? "\nPeak control takes up to " + juce::String(p.peakDb, 1) + " dB off, in " + juce::String(p.peakSeconds) + " s of the track." : juce::String())
              + "\nExpected: " + juce::String(p.expectedLufs, 1)
-             + " LUFS.\nFilters and compression take " + juce::String(p.lossDb, 1) + " dB, made up in this gain.";
-    return "Right-click to join or split tracks";
+             + " LUFS.\n" + (p.gainOnly ? juce::String("Only the gain is applied to this track.")
+                            : juce::String(p.lossDb >= 0.0f ? "Filters, compression and tone take " : "Filters, compression and tone add ") + juce::String(std::abs(p.lossDb), 1) + " dB, made up in this gain.")
+             + (p.measured ? "\nMeasured from the recording." : p.gainOnly ? "" : "\nEstimated. With Record on, it is measured from the recording.");
+    return "Right-click to type a title, leave the sound of this track alone, or join and split tracks";
 }

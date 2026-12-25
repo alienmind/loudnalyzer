@@ -22,12 +22,12 @@ public:
 
     struct PlayerState
     {
-        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true;
+        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true, difference = false;
         double seconds = -1.0;
         juce::String info;
         bool operator==(const PlayerState& o) const
         {
-            return std::tie(recording, shown, playing, canPlay, corrected, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.seconds, o.info);
+            return std::tie(recording, shown, playing, canPlay, corrected, difference, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.difference, o.seconds, o.info);
         }
     };
     void setPlayer(const PlayerState&);
@@ -46,7 +46,7 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     juce::ToggleButton recordToggle { "Record" }, sameToggle { "Match volume" };
-    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" };
+    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" }, differenceButton { "C  Difference" };
 
 private:
     static constexpr float edge = 14.0f;
@@ -158,6 +158,10 @@ private:
     void updatePlayer();
     void followListening();
     void showAdvice();
+    void showTitles();
+    void editTitle(int row);
+    void showTrackMenu(int row);
+    void savePdf();
     bool hasNotes(int track) const;
 
     LoudnalyzerProcessor& processor;
@@ -168,7 +172,7 @@ private:
 
     ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" };
     juce::TextButton splitButton { "Export as split tracks" };
-    juce::TextButton clearButton { "Reset measurement" }, copyButton { "Copy all" }, advancedButton { "Advanced" };
+    juce::TextButton clearButton { "Reset measurement" }, copyButton { "Copy all" }, pdfButton { "PDF report" }, advancedButton { "Advanced" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -178,7 +182,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     Knob target, ceiling, lowCut, highCut, compression, silence, gap;
-    juce::ToggleButton peakToggle { "Peak control" }, upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
+    juce::ToggleButton peakToggle { "Peak control" }, upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" }, monoToggle { "Mono repair" }, toneToggle { "Tone match" };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
 
     AlbumOverview overview;
@@ -191,6 +195,10 @@ private:
     juce::TextButton askButton { "Ask AI engineer" }, aiSettingsButton { "AI settings" };
     juce::TextEditor adviceText;
     juce::String shownAdvice;
+    juce::StringArray titles;   // of the songs, by row
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::String saved;          // said for a while after a report was written
+    juce::uint32 savedAt = 0;
     AiSettingsPanel aiSettings;
     SplitPanel splitPanel { processor };
     OwnAnalysisPanel ownAnalysis { processor };

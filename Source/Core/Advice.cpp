@@ -26,7 +26,7 @@ namespace norm
             const auto allowed = s.ceilingDb + p.peakDb - wanted;   // peak control takes peakDb off by itself
             std::vector<Place> places;
             auto secondsOver = 0;
-            for (const auto& m : p.stats.peakBySecond)
+            for (const auto& m : p.peakBySecond)
             {
                 if (m.db <= allowed + 0.05f)
                     continue;
@@ -99,6 +99,8 @@ namespace norm
                     continue;
                 const auto tooMuch = difference > 0.0f;
                 const auto meant = std::abs(difference) >= styleDb;
+                if (p.toneDb[b] != 0.0f && std::abs(difference + p.toneDb[b]) < 2.05f)
+                    continue;   // tone match does it
                 if (p.bandDb[b] < inaudibleDb && (tooMuch || ! meant))
                     continue;
 
@@ -132,6 +134,7 @@ namespace norm
                         other = i;
 
                 Advice a;
+                a.hz = hz;
                 a.priority = ! meant && std::abs(difference) >= 4.0f ? Priority::high : Priority::medium;
                 const auto amount = juce::jlimit(1.0f, 4.0f, std::abs(difference) * 0.6f);
                 const juce::String shape = b == 0 && hz < 60.0 ? "low shelf" : b == numBands - 1 && hz > 7000.0 ? "high shelf" : "wide bell";
@@ -149,6 +152,8 @@ namespace norm
                     a.why << " That much is usually style. If not, change the balance of the instruments: an EQ does not close it.";
                 else if (tooMuch && s.multiband && p.reductionDb[b] < -0.2f)
                     a.why << " The compressor here already takes " << oneDecimal(-p.reductionDb[b]) << " dB; the mix is the better place.";
+                if (p.toneDb[b] != 0.0f)
+                    a.why << " Tone match already does " << oneDecimal(std::abs(p.toneDb[b])) << " dB of it.";
                 p.advice.push_back(a);
             }
 
@@ -163,14 +168,11 @@ namespace norm
                 p.advice.push_back({ Priority::low, {}, "Listen for a resonance around " + hertz(thirdCentre(t)),
                                      "It stands " + oneDecimal(above) + " dB over the frequencies next to it. Fine if it is a drone or the key of the song."
                                          + (mains(50.0) || mains(60.0) ? juce::String(" Hum from the mains sits here too (") + (mains(50.0) ? "50" : "60")
-                                                                              + " Hz): that stays when the music pauses." : juce::String()) });
+                                                                              + " Hz): that stays when the music pauses." : juce::String()), thirdCentre(t) });
             }
         }
 
         /** Which frequencies cancel in mono, and where in the song. False when none do or it is not known. */
-        /** 0 is only wide: mono loses 3 dB of it, as of any two sounds that have nothing to do with each other. Here it loses 1.5 dB more. */
-        constexpr float cancelling = -0.3f;
-
         bool adviseMono(Proposal& p, const std::array<float, numBands - 1>& crossovers)
         {
             const auto& t = p.stats;
@@ -181,66 +183,31 @@ namespace norm
             {
                 const auto from = b == 0 ? 0.0 : (double) crossovers[b - 1];
                 const auto to = b == numBands - 1 ? 1.0e6 : (double) crossovers[b];
-                std::vector<double> power(t.crossBySecond.size()), cross(t.crossBySecond.size());
-                auto total = 0.0, most = 0.0;
-                auto hz = 0.0;
-                for (int i = 0; i < numThirds; ++i)
-                {
-                    const auto centre = thirdCentre(i);
-                    if (centre < from || centre > to)
-                        continue;
-                    auto cancels = 0.0;
-                    for (size_t n = 0; n < power.size(); ++n)
-                    {
-                        power[n] += t.spectrumBySecond[n][(size_t) i];
-                        cross[n] += t.crossBySecond[n][(size_t) i];
-                        total += t.spectrumBySecond[n][(size_t) i];
-                        cancels -= t.crossBySecond[n][(size_t) i];
-                    }
-                    if (cancels > most)
-                    {
-                        most = cancels;
-                        hz = centre;
-                    }
-                }
-                const auto average = total / (double) power.size();
-                if (powerToDb(average) - t.lufs < -25.0f)
-                    continue;   // too quiet to be missed
-
-                auto seconds = 0;
-                size_t worst = 0;
-                auto lowest = 0.0;
-                for (size_t n = 0; n < power.size(); ++n)
-                {
-                    if (power[n] < average * 0.06)   // 12 dB under its own average
-                        continue;
-                    const auto c = cross[n] / power[n];
-                    seconds += c < cancelling ? 1 : 0;
-                    if (c < lowest)
-                    {
-                        lowest = c;
-                        worst = n;
-                    }
-                }
+                const auto c = findCancelling(t, crossovers, b);
                 const auto name = juce::String(bandName((int) b));
-                const auto allThrough = p.correlation[b] < cancelling;
-                if (allThrough || (seconds >= 3 && seconds * 10 >= (int) power.size()))
+                if (c.found)
                 {
                     found = true;
-                    const auto place = hz > 0.0 ? hertz(hz) : hertz(b == 0 ? 60.0 : from);
-                    const auto when = formatTime(t.peakBySecond[worst].time - t.start);
+                    const auto place = c.hz > 0.0 ? hertz(c.hz) : hertz(b == 0 ? 60.0 : from);
+                    const auto when = formatTime(t.peakBySecond[c.worstSecond].time - t.start);
+                    if (p.monoWinDb[b] > 0.0f)
+                    {
+                        p.advice.push_back({ Priority::low, {}, "Listen in mono at " + when + ": Mono repair brings back what plays around " + place,
+                                             "The " + name + " band gets about " + oneDecimal(p.monoWinDb[b]) + " dB louder there on a mono speaker, and a little narrower in stereo. A better fix is in the mix.", c.hz });
+                        continue;
+                    }
                     const juce::String causes = "Usual causes: wideners, chorus, doubled or delayed takes.";
-                    if (allThrough)
+                    if (c.allThrough)
                         p.advice.push_back({ Priority::high, {},
                                              "Fix the phase of what plays around " + place + ": flip one side, change its delay, or use one side of that sound on both",
                                              "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.3 for "
-                                                 + juce::String(seconds) + " s, lowest " + juce::String(lowest, 2) + " at " + when
-                                                 + ". On a mono speaker this gets quieter or disappears, and narrowing it does not bring it back. " + causes });
+                                                 + juce::String(c.seconds) + " s, lowest " + juce::String(c.lowest, 2) + " at " + when
+                                                 + ". On a mono speaker this gets quieter or disappears, and narrowing it does not bring it back. " + causes, c.hz });
                     else
                         p.advice.push_back({ Priority::medium, {},
                                              "Listen in mono at " + when + " to what plays around " + place + ". Only if it gets lost there, change the delay or the widening of that sound",
-                                             "Left and right cancel in the " + name + " band for " + juce::String(seconds) + " of " + juce::String((int) power.size()) + " s, lowest correlation "
-                                                 + juce::String(lowest, 2) + ". Over the whole track it is " + juce::String(p.correlation[b], 2) + ", so do not flip a side of the whole track. " + causes });
+                                             "Left and right cancel in the " + name + " band for " + juce::String(c.seconds) + " of " + juce::String((int) t.crossBySecond.size()) + " s, lowest correlation "
+                                                 + juce::String(c.lowest, 2) + ". Over the whole track it is " + juce::String(p.correlation[b], 2) + ", so do not flip a side of the whole track. " + causes, c.hz });
                 }
                 else if (b == 0 && p.correlation[b] < 0.3f)
                 {
@@ -254,7 +221,7 @@ namespace norm
         void adviseStereoAndDynamics(AlbumPlan& album, Proposal& p, const Settings& s, float medianRange, bool compare, bool playing)
         {
             const auto& t = p.stats;
-            if (! adviseMono(p, album.plan.crossovers) && t.correlation < cancelling)
+            if (! adviseMono(p, album.plan.crossovers) && t.correlation < cancellingBelow)
                 p.advice.push_back({ Priority::high, {}, "Check the track in mono and fix the phase of what disappears, the bass first",
                                      "Correlation is " + juce::String(t.correlation, 2) + ": left and right cancel each other on mono speakers." });
             if (std::abs(t.balanceDb) > 1.5f)
@@ -338,6 +305,15 @@ namespace norm
                                      compare ? "Level, tone and stereo fit the rest of the album."
                                      : listeningAt >= 0.0 ? "Level and stereo are fine. It is compared with the album when you stop playing."
                                      : "Level and stereo are fine. Comparing the tone needs at least " + juce::String((int) minTracksToCompare) + " tracks." });
+            juce::StringArray tone;
+            for (size_t b = 0; b < numBands; ++b)
+                if (p.toneDb[b] != 0.0f)
+                    tone.add(juce::String(bandName((int) b)) + (p.toneDb[b] > 0.0f ? " +" : " ") + oneDecimal(p.toneDb[b]) + " dB");
+            if (! tone.isEmpty())
+                p.advice.push_back({ Priority::low, {}, "Compare A and B: Tone match changes " + tone.joinIntoString(", "),
+                                     "Up to the edge of what the other songs of this album do, not to their middle." });
+            if (p.gainOnly)
+                p.advice.push_back({ Priority::low, {}, "Only the gain is applied, as you chose", "No filters, compression, repair or tone match on this track." });
             if (p.peakSeconds > 0 && ! manyPeaks)
                 p.advice.push_back({ Priority::low, {}, "Peak control makes this track " + oneDecimal(p.peakDb - p.peakLossDb) + " dB louder",
                                      peaksTaken + ". The rest of the track only gets its gain." });

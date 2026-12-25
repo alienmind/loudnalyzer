@@ -1,13 +1,15 @@
 // LoudnalyzerTests: runs the real plugin (processor and editor) with a fake host.
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
-//        LoudnalyzerTests <section>            one of: meters album mono dsp upward peaks options stereo follow editing split player tracks advanced advice ai
-//        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | split | advanced | ai | empty | small] draws the editor with a made-up album
+//        LoudnalyzerTests <section>            one of: meters album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files advanced advice ai
+//        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | songs | split | advanced | ai | empty | small] draws the editor with a made-up album
+//        LoudnalyzerTests --report <out.pdf>   the PDF report of a made-up album
 //        LoudnalyzerTests --video <album.wav> <folder>   what the promo video shows and plays, see doc/VIDEO.md
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginEditor.h"
+#include "PdfReport.h"
 #include "PluginProcessor.h"
 #include "Core/Splitter.h"
 
@@ -684,7 +686,7 @@ namespace
         juce::MemoryInputStream in(out.getData(), out.getDataSize(), false);
         check(old.load(in), "an older project still loads");
         old.loadCross(in);
-        const auto plan = makePlan(old.findTracks(Settings(), {}), Settings(), {});
+        const auto plan = makePlan(old.findTracks(Settings(), {}), Settings(), SongChoices());
         check(plan.tracks.size() == 3 && ! plan.tracks[0].stats.crossKnown && find(plan.tracks[0]) == nullptr, "and says nothing it does not know");
     }
 
@@ -877,6 +879,8 @@ namespace
             made.spectrumDb[25] = -20.0f;
             for (int t = 18; t < numThirds; ++t)
                 made.spectrumDb[(size_t) t] = -20.0f;
+            for (auto& t : made.tracks)
+                t.peakBySecond = t.stats.peakBySecond;
             addAdvice(made, s, -1.0);
             for (const auto& t : made.tracks)
                 for (const auto& x : t.advice)
@@ -1600,6 +1604,349 @@ namespace
         }
     }
 
+    /** Plays with Record on until all of it is on the disk, and waits for its levels. */
+    bool recordAll(LoudnalyzerProcessor& p, const Audio& album)
+    {
+        p.setRecording(true);
+        const auto end = album.getNumSamples() / p.getSampleRate() - 1.0;
+        for (int tries = 0; tries < 5 && ! p.player.hasAll(0.0, end); ++tries)
+        {
+            play(p, album);
+            waitFor([&] { return ! p.player.isBusy(); });
+        }
+        return p.player.hasAll(0.0, end);
+    }
+
+    bool allMeasured(const LoudnalyzerProcessor& p)
+    {
+        const auto v = p.getView();
+        return ! v->album.tracks.empty() && std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; });
+    }
+
+    void testSongs()
+    {
+        std::cout << "Levels from the recording, and songs left alone" << std::endl;
+        constexpr double rate = 48000.0;
+        // Track 1 has deep rumble that the low cut takes away: the estimate does not know what that does to its peaks.
+        auto album = makeAlbum(rate);
+        for (int i = (int) (1.5 * rate); i < (int) (20.5 * rate); ++i)
+            for (int ch = 0; ch < 2; ++ch)
+                album.addSample(ch, i, 0.10f * (float) std::sin(i * juce::MathConstants<double>::twoPi * 9.0 / rate));
+        auto p = makePlugin(rate);
+        play(*p, album);
+        const auto estimate = p->getView()->album.tracks;
+        check(estimate.size() == 3 && ! estimate[0].measured, "without a recording it is an estimate");
+        check(recordAll(*p, album) && waitFor([&] { return allMeasured(*p); }), "with one the levels are measured");
+        check(p->getView()->album.tracks[0].maxGainDb > estimate[0].maxGainDb + 1.0f, "less rumble leaves room for more gain: "
+              + juce::String(p->getView()->album.tracks[0].maxGainDb, 1) + " dB, estimated " + juce::String(estimate[0].maxGainDb, 1));
+
+        set(*p, LoudnalyzerProcessor::modeId, 1.0f);
+        for (const auto target : { -20.0f, -8.0f })
+        {
+            set(*p, LoudnalyzerProcessor::targetId, target);
+            const auto settled = allMeasured(*p);
+            p->chain.takeLimiterReduction();
+            play(*p, album);
+            const auto limited = p->chain.takeLimiterReduction();
+            const auto v = p->getView();
+            check(settled, "another target needs no new measurement");
+            for (size_t i = 0; i < 3; ++i)
+            {
+                const auto name = "target " + juce::String(target, 0) + ", track " + juce::String((int) i + 1) + ", ";
+                checkNear(v->results[i].lufs, v->album.tracks[i].expectedLufs, 0.1, name + "LUFS as expected");
+                if (v->album.tracks[i].limitedByPeak && v->album.tracks[i].gainDb < 11.9f)
+                    checkNear(v->results[i].truePeakDb, -1.0, 0.15, name + "uses all the room there is");
+                check(v->results[i].truePeakDb <= -0.9f, name + "peak under the ceiling: " + juce::String(v->results[i].truePeakDb, 2));
+            }
+            check(limited > -0.1f, "the limiter has nothing to do: " + juce::String(limited, 2) + " dB");
+        }
+
+        juce::MemoryBlock state;
+        p->getStateInformation(state);
+        auto q = makePlugin(rate);
+        q->setStateInformation(state.getData(), (int) state.getSize());
+        auto off = 0.0f;
+        for (size_t i = 0; i < 3; ++i)
+            off = juce::jmax(off, std::abs(q->getView()->album.tracks[i].gainDb - p->getView()->album.tracks[i].gainDb));
+        check(allMeasured(*q) && off < 0.05f, "saved with the project, the recording is not needed: " + juce::String(off, 3) + " dB off");
+
+        // Only the difference.
+        const auto loudness = [&](double from)
+        {
+            p->playFrom(from);
+            const auto a = listen(*p, 72000);
+            const auto first = firstSound(a);
+            return first < 0 ? silenceDb : gainToDb(a.getRMSLevel(0, juce::jmin(first + 4800, 47000), 24000));
+        };
+        set(*p, LoudnalyzerProcessor::targetId, -20.0f);
+        set(*p, LoudnalyzerProcessor::glueId, 1.0f);
+        waitFor([&] { return allMeasured(*p); });
+        p->player.corrected = true;
+        const auto corrected = loudness(55.0);
+        p->player.difference = true;
+        allocations = 0;
+        const auto changed = loudness(55.0);
+        check(allocations == 0, "Difference: no allocation in processBlock");
+        check(changed < corrected - 10.0f && changed > corrected - 40.0f, "only what the compressors do: " + juce::String(changed - corrected, 1) + " dB against the song");
+        set(*p, LoudnalyzerProcessor::multibandId, 0.0f);
+        set(*p, LoudnalyzerProcessor::glueId, 0.0f);
+        const auto nothing = loudness(55.0);
+        check(nothing < corrected - 70.0f, "and silence when only gain and cuts work: " + juce::String(nothing, 0) + " dB");
+        p->player.difference = false;
+        set(*p, LoudnalyzerProcessor::multibandId, 1.0f);
+
+        // Leave track 2 alone.
+        set(*p, LoudnalyzerProcessor::toneId, 1.0f);
+        set(*p, LoudnalyzerProcessor::peakId, 1.0f);
+        set(*p, LoudnalyzerProcessor::upwardId, 1.0f);
+        set(*p, LoudnalyzerProcessor::targetId, -8.0f);
+        p->setGainOnly(p->getView()->album.tracks[1].stats, true);
+        waitFor([&] { return allMeasured(*p); });
+        allocations = 0;
+        const auto out = play(*p, album);
+        const auto t = p->getView()->album.tracks[1];
+        const auto latency = p->getLatencySamples();
+        const auto gain = dbToGain(t.gainDb);
+        auto worst = 0.0f;
+        for (int i = (int) (24.0 * rate); i < (int) (44.0 * rate); ++i)
+            worst = juce::jmax(worst, std::abs(out.getSample(0, i + latency) - album.getSample(0, i) * gain));
+        check(allocations == 0, "no allocation in processBlock");
+        check(gainToDb(worst) < -90.0f, "left alone: every sample gets the gain and nothing else, off by " + juce::String(gainToDb(worst), 0) + " dB");
+        check(t.gainOnly && t.peakDb == 0.0f && t.liftDb == 0.0f && p->getView()->album.tracks[2].liftDb > 0.0f, "the others are still corrected");
+        p->getStateInformation(state);
+        q->setStateInformation(state.getData(), (int) state.getSize());
+        check(q->getView()->album.tracks[1].gainOnly && ! q->getView()->album.tracks[0].gainOnly, "saved with the project");
+        p->setGainOnly(p->getView()->album.tracks[1].stats, false);
+        check(! p->getView()->album.tracks[1].gainOnly, "and back again");
+    }
+
+    void testRepair()
+    {
+        std::cout << "Mono repair and tone match" << std::endl;
+        constexpr double rate = 48000.0, twoPi = juce::MathConstants<double>::twoPi;
+        for (const auto hz : { 60.0, 300.0, 3000.0, 12000.0 })
+        {
+            QuarterTurn::State one, two;
+            auto aa = 0.0, bb = 0.0, ab = 0.0;
+            for (int i = 0; i < 96000; ++i)
+            {
+                const auto x = std::sin(i * twoPi * hz / rate);
+                const auto a = QuarterTurn::straight(x, one), b = QuarterTurn::turned(x, two);
+                if (i >= 48000)
+                {
+                    aa += a * a;
+                    bb += b * b;
+                    ab += a * b;
+                }
+            }
+            check(std::abs(ab / std::sqrt(aa * bb)) < 0.02 && std::abs(aa / 24000.0 - 1.0) < 0.001 && std::abs(bb / 24000.0 - 1.0) < 0.001,
+                  juce::String(hz, 0) + " Hz: a quarter turn apart, both as loud as before, " + juce::String(ab / std::sqrt(aa * bb), 4));
+        }
+        for (const auto db : { -2.0f, 2.0f })
+        {
+            const auto f = toneFilters({ 150.0f, 800.0f, 4500.0f }, { db, 0.0f, db, db }, rate);
+            checkNear(powerToDb(f[0].powerAt(20.0, rate)), db, 0.35, "low shelf, dB at 20 Hz");
+            checkNear(powerToDb(f[0].powerAt(5000.0, rate)), 0.0, 0.1, "and nothing at 5 kHz");
+            checkNear(powerToDb(f[2].powerAt(std::sqrt(800.0 * 4500.0), rate)), db, 0.01, "bell, dB in the middle");
+            checkNear(powerToDb(f[3].powerAt(20000.0, rate)), db, 0.35, "high shelf, dB at 20 kHz");
+            check(f[1].b0 == 1.0 && f[1].b1 == 0.0, "a band that fits is not touched");
+        }
+
+        // A sound around 300 Hz with one side turned around, all through track 1 and for 6 s in track 2.
+        const auto one = makeAlbum(rate, 1);
+        Audio album(2, one.getNumSamples());
+        for (int ch = 0; ch < 2; ++ch)
+            album.copyFrom(ch, 0, one, 0, 0, one.getNumSamples());
+        const auto low = Biquad::lowPass(400.0, rate), high = Biquad::highPass(220.0, rate);
+        Biquad::State s1, s2;
+        juce::Random random(3);
+        for (int i = 0; i < album.getNumSamples(); ++i)
+        {
+            const auto t = i / rate;
+            const auto noise = (float) high.process(low.process(random.nextFloat() * 2.0 - 1.0, s1), s2);
+            const auto gain = t > 1.5 && t < 20.5 ? 0.6f : t > 30.0 && t < 36.0 ? 2.0f : 0.0f;
+            album.addSample(0, i, gain * noise);
+            album.addSample(1, i, -gain * noise);
+        }
+        auto p = makePlugin(rate);
+        play(*p, album);
+        set(*p, LoudnalyzerProcessor::multibandId, 0.0f);
+        set(*p, LoudnalyzerProcessor::edgeId, 0.0f);
+        set(*p, LoudnalyzerProcessor::targetId, -30.0f);
+        set(*p, LoudnalyzerProcessor::modeId, 1.0f);
+        const auto latency = p->getLatencySamples();
+        const auto before = play(*p, album);
+        const auto gainsBefore = p->getView()->album.tracks;
+        check(std::none_of(gainsBefore.begin(), gainsBefore.end(), [](const Proposal& t) { return t.monoWinDb[1] > 0.0f; }), "off by default");
+        set(*p, LoudnalyzerProcessor::monoId, 1.0f);
+        allocations = 0;
+        const auto after = play(*p, album);
+        check(allocations == 0, "no allocation in processBlock");
+        const auto tracks = p->getView()->album.tracks;
+        // Level from 220 to 400 Hz, of both sides or of their sum, without the gain.
+        const auto level = [&](const Audio& a, bool mono, double from, double to, float gainDb)
+        {
+            Biquad::State l1, l2, r1, r2;
+            auto sum = 0.0;
+            for (int i = (int) (from * rate) + latency; i < (int) (to * rate) + latency; ++i)
+            {
+                const auto l = high.process(low.process(a.getSample(0, i), l1), l2), r = high.process(low.process(a.getSample(1, i), r1), r2);
+                sum += mono ? 0.25 * (l + r) * (l + r) : 0.5 * (l * l + r * r);
+            }
+            return powerToDb(sum / ((to - from) * rate)) - gainDb;
+        };
+        for (const auto& [track, from, to] : { std::tuple(0, 3.0, 19.0), std::tuple(1, 30.5, 35.5) })
+        {
+            const auto name = "track " + juce::String(track + 1) + ", ";
+            const auto& t = tracks[(size_t) track];
+            const auto g0 = gainsBefore[(size_t) track].gainDb, g1 = t.gainDb;
+            const auto won = level(after, true, from, to, g1) - level(before, true, from, to, g0);
+            check(t.monoWinDb[1] > 1.0f && won > 1.0f, name + "louder in mono where it cancels: " + juce::String(won, 1) + " dB, planned " + juce::String(t.monoWinDb[1], 1));
+            checkNear(level(after, false, from, to, g1) - level(before, false, from, to, g0), 0.0, 1.8, name + "as loud as before in stereo, dB");
+        }
+        check(tracks[2].monoWinDb == std::array<float, numBands> {}, "a track that is fine is not repaired");
+        for (size_t i = 0; i < 3; ++i)
+            checkNear(p->getView()->results[i].lufs, tracks[i].expectedLufs, 0.6, "track " + juce::String((int) i + 1) + ", LUFS as expected");
+        auto left = 0.0, right = 0.0;
+        for (int i = (int) (3.0 * rate); i < (int) (19.0 * rate); ++i)
+        {
+            left += after.getSample(0, i) * after.getSample(0, i);
+            right += after.getSample(1, i) * after.getSample(1, i);
+        }
+        checkNear(powerToDb(left) - powerToDb(right), 0.0, 0.7, "the picture does not lean to one side, dB");
+        check(std::any_of(tracks[0].advice.begin(), tracks[0].advice.end(), [](const Advice& a) { return a.action.contains("Mono repair brings back"); }), "the advice says so");
+
+        // Difference has to take the same way through the filters, or it plays all of the song.
+        set(*p, LoudnalyzerProcessor::modeId, 0.0f);
+        check(recordAll(*p, album), "recorded");
+        set(*p, LoudnalyzerProcessor::modeId, 1.0f);
+        waitFor([&] { return allMeasured(*p); });
+        p->player.difference = true;
+        p->playFrom(55.0);
+        const auto rest = listen(*p, 48000);
+        check(gainToDb(rest.getMagnitude(0, 0, rest.getNumSamples())) < -90.0f, "Difference: silence in a track that is not repaired");
+        p->player.difference = false;
+
+        // Tone match: track 2 has less in the upper middle.
+        auto toned = makeAlbum(rate);
+        const auto from = (int) (24.0 * rate), length = (int) (20.0 * rate);
+        const auto bell = Biquad::bell(1900.0, rate, 0.7, -6.0);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            Biquad::State state;
+            for (int i = from; i < from + length; ++i)
+                toned.setSample(ch, i, (float) bell.process(toned.getSample(ch, i), state));
+        }
+        auto q = makePlugin(rate);
+        play(*q, toned);
+        set(*q, LoudnalyzerProcessor::multibandId, 0.0f);
+        set(*q, LoudnalyzerProcessor::targetId, -24.0f);
+        const auto off = q->getView()->album.tracks[1];
+        check(off.toneDb == std::array<float, numBands> {}, "off by default");
+        set(*q, LoudnalyzerProcessor::toneId, 1.0f);
+        const auto t = q->getView()->album.tracks[1];
+        check(t.againstAlbumDb[2] < -2.0f && t.toneDb[2] > 0.0f && t.toneDb[2] <= 2.0f, "stands out by " + juce::String(t.againstAlbumDb[2], 1) + " dB, gets " + juce::String(t.toneDb[2], 1));
+        check(std::all_of(t.toneDb.begin(), t.toneDb.end(), [](float db) { return std::abs(db) <= 2.0f; }), "never more than the cap");
+        check(q->getView()->album.tracks[2].toneDb[0] < 0.0f, "track 3 gets less bass: " + juce::String(q->getView()->album.tracks[2].toneDb[0], 1));
+        set(*q, LoudnalyzerProcessor::modeId, 1.0f);
+        allocations = 0;
+        play(*q, toned);
+        check(allocations == 0, "no allocation in processBlock");
+        const auto v = q->getView();
+        for (size_t i = 0; i < 3; ++i)
+            checkNear(v->results[i].lufs, v->album.tracks[i].expectedLufs, 0.4, "track " + juce::String((int) i + 1) + ", LUFS as expected");
+        const auto bandOf = [&](const TrackStats& stats)
+        {
+            auto sum = 0.0;
+            for (int i = 18; i <= 21; ++i)
+                sum += stats.spectrum[(size_t) i];
+            return powerToDb(sum) - stats.lufs;
+        };
+        check(bandOf(v->results[1]) > bandOf(v->album.tracks[1].stats) + 0.3f, "the band really comes up: " + juce::String(bandOf(v->results[1]) - bandOf(v->album.tracks[1].stats), 1) + " dB");
+
+        juce::MemoryBlock state;
+        q->getStateInformation(state);
+        auto r = makePlugin(rate);
+        r->setStateInformation(state.getData(), (int) state.getSize());
+        check(r->readSettings() == q->readSettings() && r->readSettings().toneMatch, "saved with the project");
+    }
+
+    ai::Notes someNotes()
+    {
+        ai::Notes notes;
+        notes.album = juce::String(juce::CharPointer_UTF8("A coherent album \xe2\x80\x93 the third track is darker (by design?). Play it on a small speaker \\ phone."));
+        notes.tracks.resize(3);
+        notes.tracks[1].push_back({ Priority::high, "0:12", "Turn the snare down by 2 dB", "It is the highest peak of the album." });
+        return notes;
+    }
+
+    juce::MemoryBlock someReport(int tracks)
+    {
+        auto p = makePlugin(48000.0);
+        play(*p, makeAlbum(48000.0));
+        set(*p, LoudnalyzerProcessor::targetId, -9.0f);
+        auto view = *p->getView();
+        view.notes = someNotes();
+        for (int i = 3; i < tracks; ++i)
+        {
+            view.album.tracks.push_back(view.album.tracks[(size_t) i % 3]);
+            view.results.push_back(view.results[(size_t) i % 3]);
+        }
+        return makePdfReport(view, p->readSettings(), { "AlienMind", juce::String(juce::CharPointer_UTF8("Caf\xc3\xa9 (live)")), "2026-12-25", { "Night Drive", "Neon Rain" } });
+    }
+
+    void testReport()
+    {
+        std::cout << "Song titles and the PDF report" << std::endl;
+        auto p = makePlugin(48000.0);
+        play(*p, makeAlbum(48000.0));
+        check(p->getReport().startsWith("Track\tStart"), "no titles, no column for them");
+        p->setTitle(1, " Neon\tRain ");
+        check(p->getTitles().size() == 2 && p->getTitles()[0].isEmpty() && p->getTitles()[1] == "Neon\tRain", "one title, on the line of its track");
+        const auto lines = juce::StringArray::fromLines(p->getReport());
+        check(lines[0].startsWith("Track\tTitle\tStart") && lines[2].startsWith("2\tNeon Rain\t"), "Copy all has it");
+        check(! p->getOwnRequest().contains("Neon"), "the AI does not get it");
+        juce::MemoryBlock state;
+        p->getStateInformation(state);
+        auto q = makePlugin(48000.0);
+        q->setStateInformation(state.getData(), (int) state.getSize());
+        check(q->getTitles() == p->getTitles(), "saved with the project");
+        p->setTitle(1, {});
+        check(p->getAlbumText(LoudnalyzerProcessor::titlesText).isEmpty(), "and gone again");
+
+        for (const auto tracks : { 3, 40 })
+        {
+            const auto pdf = someReport(tracks);
+            const auto* bytes = static_cast<const char*>(pdf.getData());
+            const juce::String raw(juce::CharPointer_ASCII(bytes), 8);
+            check(raw == "%PDF-1.4", "a PDF of " + juce::String((int) pdf.getSize() / 1024) + " KB");
+            // The table at the end has to point at each object, or readers call the file damaged.
+            const std::string all(bytes, pdf.getSize());
+            const auto table = (size_t) std::atoll(all.c_str() + all.rfind("startxref") + 10);
+            auto right = all.compare(table, 4, "xref") == 0;
+            const auto objects = std::atoi(all.c_str() + table + 7) - 1;
+            for (int i = 1; right && i <= objects; ++i)
+            {
+                const auto place = (size_t) std::atoll(all.c_str() + all.find("65535 f", table) + 9 + (size_t) (i - 1) * 20);
+                const auto name = std::to_string(i) + " 0 obj";
+                right = all.compare(place, name.size(), name) == 0;
+            }
+            check(right && objects > 6, "its table finds all " + juce::String(objects) + " objects");
+            juce::String text;
+            for (auto at = all.find("/Length "); at != std::string::npos; at = all.find("/Length ", at + 1))
+            {
+                const auto from = all.find("stream\n", at) + 7;
+                juce::MemoryInputStream packed(bytes + from, (size_t) std::atoll(all.c_str() + at + 8), false);
+                text << juce::GZIPDecompressorInputStream(packed).readEntireStreamAsString();
+            }
+            check(text.contains("(Neon Rain)") && text.contains("Turn the snare down by 2 dB") && text.contains("(Caf\\351 \\050live\\051)"), "with titles, notes and accents");
+            check(text.contains("Turn down") || text.contains("Control the loudest"), "and what was measured");
+            check(! text.contains("nan") && ! text.contains("inf "), "every number is one");
+        }
+        AlbumView nothing;
+        check(makePdfReport(nothing, Settings(), {}).getSize() > 500, "an empty album does not crash");
+    }
+
     juce::MemoryBlock readAll(const juce::File& f)
     {
         juce::MemoryBlock b;
@@ -1839,6 +2186,13 @@ namespace
             e->refresh();
             e->getOverview().zoom(0.3, 30.0);
         }
+        else if (extra == "songs")
+        {
+            p->setAlbumText("fileTitles", "Night Drive\nA rather long title that does not fit\nLast Train");
+            set(*p, LoudnalyzerProcessor::monoId, 1.0f);
+            set(*p, LoudnalyzerProcessor::toneId, 1.0f);
+            p->setGainOnly(p->getView()->album.tracks[1].stats, true);
+        }
         else if (extra == "names")
         {
             p->setAlbumText("fileArtist", "AlienMind");
@@ -2070,6 +2424,12 @@ int main(int argc, char* argv[])
     if (argc >= 3 && juce::String(argv[1]) == "--snapshot")
         return snapshot(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), argc > 3 ? juce::String(argv[3]).getIntValue() : 0, argc > 4 ? argv[4] : "");
 
+    if (argc >= 3 && juce::String(argv[1]) == "--report")
+    {
+        const auto pdf = someReport(3);
+        return juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]).replaceWithData(pdf.getData(), pdf.getSize()) ? 0 : 1;
+    }
+
     if (argc >= 4 && juce::String(argv[1]) == "--video")
         return video(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile(argv[3]));
 
@@ -2087,6 +2447,9 @@ int main(int argc, char* argv[])
         { "split", testSplitExport },
         { "player", testPlayer },
         { "tracks", testExportRecorded },
+        { "songs", testSongs },
+        { "repair", testRepair },
+        { "report", testReport },
         { "files", testFiles },
         { "advanced", testAdvanced },
         { "advice", testAdvice },

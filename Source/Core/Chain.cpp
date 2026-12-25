@@ -20,6 +20,8 @@ namespace norm
         delayPos = 0;
 
         mixStep = (float) (1.0 / (0.020 * rate));
+        blendStep = (float) (1.0 / (0.050 * rate));
+        toneCrossovers.fill(0.0f);
 
         // Work everything out again for this rate.
         lowCutHz = highCutHz = attackMs = releaseMs = glueMs = glueLowCutHz = limiterReleaseMs = upwardReleaseMs = 0.0f;
@@ -74,12 +76,16 @@ namespace norm
     {
         for (auto& c : channel)
         {
-            c.lowCut = c.highCut = c.allLow = c.allHigh = c.side = {};
+            c.lowCut = c.highCut = c.side = {};
+            c.tone = {};
+            c.turn = {};
             c.split = {};
             c.truePeak.reset();
             // Start from the dry signal, or fading in would dip through an empty delay line.
             c.wet = c.dry;
         }
+        sideTurn = {};
+        sideSplit = {};
         envelope.fill(0.0);
         bandGain.fill(1.0f);
         glueEnvelope = 0.0;
@@ -177,6 +183,23 @@ namespace norm
         }
     }
 
+    /** Linkwitz-Riley, 24 dB per octave. Each half also passes the all-pass of the crossover it skips, so the four bands
+        add up to a flat response. */
+    void Chain::splitBands(double x, SplitLine& line, std::array<double, numBands>& out) const
+    {
+        const auto lr = [&line, this](size_t which, double in, double& low, double& high)
+        {
+            const auto& f = split[which];
+            auto& s = line.split[which];
+            low = f.low.process(f.low.process(in, s.low[0]), s.low[1]);
+            high = f.high.process(f.high.process(in, s.high[0]), s.high[1]);
+        };
+        double low, high;
+        lr(1, x, low, high);
+        lr(0, split[2].all.process(low, line.allLow), out[0], out[1]);
+        lr(2, split[0].all.process(high, line.allHigh), out[2], out[3]);
+    }
+
     void Chain::processChunk(float* const* data, int numSamples, const Plan& plan, int track, bool snap)
     {
         const auto* t = track >= 0 ? &plan.tracks[(size_t) track] : nullptr;
@@ -192,37 +215,69 @@ namespace norm
             trackGainStep = (float) ((target - trackGain) / (0.050 * rate));
         }
 
-        // The split runs whenever the compressor is on, also outside the tracks, so its phase
+        const auto shapedTarget = t == nullptr ? shaped : t->gainOnly ? 0.0f : 1.0f;
+        const auto repairs = t != nullptr && std::any_of(t->monoShare.begin(), t->monoShare.end(), [](float x) { return x > 0.0f; });
+        const auto turnedTarget = t == nullptr ? turned : repairs ? 1.0f : 0.0f;
+        if (snap)
+        {
+            shaped = shapedTarget;
+            turned = turnedTarget;
+        }
+        if (t != nullptr && plan.toneMatch && (t->toneDb != toneDb || crossovers != toneCrossovers))
+            tone = toneFilters(toneCrossovers = crossovers, toneDb = t->toneDb, rate);
+
+        // The split runs whenever something needs it, also outside the tracks, so its phase
         // shift does not come and go.
-        double bands[numBands][2][maxChunk];
+        const auto splits = plan.multiband || plan.monoRepair;
+        double bands[numBands][2][maxChunk], raw[2][maxChunk], input[2][maxChunk], turnedAt[maxChunk];
         for (int ch = 0; ch < numChannels; ++ch)
         {
             auto& c = channel[(size_t) ch];
             for (int i = 0; i < numSamples; ++i)
             {
-                double x = data[ch][i];
+                double x = raw[ch][i] = data[ch][i];
                 if (plan.edgeFilters)
                     x = highCut.process(lowCut.process(x, c.lowCut), c.highCut);
-
-                if (! plan.multiband)
+                if (plan.toneMatch)
+                    for (size_t b = 0; b < numBands; ++b)
+                        x = tone[b].process(x, c.tone[b]);
+                input[ch][i] = x;
+            }
+        }
+        for (int i = 0; i < numSamples; ++i)
+            turnedAt[i] = turned += juce::jlimit(-blendStep, blendStep, turnedTarget - turned);
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            auto& c = channel[(size_t) ch];
+            for (int i = 0; i < numSamples; ++i)
+            {
+                auto x = input[ch][i];
+                if (! splits)
                 {
                     bands[0][ch][i] = x;
                     continue;
                 }
-
-                // Linkwitz-Riley, 24 dB per octave. Each half also passes the all-pass of the
-                // crossover it skips, so the four bands add up to a flat response.
-                const auto lr = [&c, this](size_t which, double in, double& low, double& high)
-                {
-                    const auto& f = split[which];
-                    auto& s = c.split[which];
-                    low = f.low.process(f.low.process(in, s.low[0]), s.low[1]);
-                    high = f.high.process(f.high.process(in, s.high[0]), s.high[1]);
-                };
-                double low, high;
-                lr(1, x, low, high);
-                lr(0, split[2].all.process(low, c.allLow), bands[0][ch][i], bands[1][ch][i]);
-                lr(2, split[0].all.process(high, c.allHigh), bands[2][ch][i], bands[3][ch][i]);
+                if (plan.monoRepair)
+                    x += turnedAt[i] * (QuarterTurn::straight(x, c.turn) - x);
+                std::array<double, numBands> out;
+                splitBands(x, c.split, out);
+                for (size_t b = 0; b < numBands; ++b)
+                    bands[b][ch][i] = out[b];
+            }
+        }
+        if (plan.monoRepair && numChannels == 2)
+        {
+            // What cancels in mono is all in the side. A quarter turn later it goes into the middle, where it can no longer
+            // cancel the side that is already there, and both channels get as much of it.
+            for (int i = 0; i < numSamples; ++i)
+            {
+                std::array<double, numBands> side;
+                splitBands(QuarterTurn::turned(0.5 * (input[0][i] - input[1][i]), sideTurn), sideSplit, side);
+                if (! repairs)
+                    continue;
+                for (size_t b = 0; b < numBands; ++b)
+                    for (auto* channelOfBand : { bands[b][0], bands[b][1] })
+                        channelOfBand[i] = (channelOfBand[i] + turnedAt[i] * t->monoShare[b] * side[b]) * t->monoGain[b];
             }
         }
 
@@ -240,7 +295,7 @@ namespace norm
                     envelope[b] += (power > envelope[b] ? attack : release) * (power - envelope[b]);
                 }
                 float reduction = 0.0f;
-                if (t != nullptr)
+                if (t != nullptr && ! t->gainOnly)
                 {
                     const auto over = powerToDb(envelope[b]) - t->bands[b].thresholdDb;
                     if (over > 0.0f)
@@ -253,6 +308,8 @@ namespace norm
         }
         else
         {
+            bandGain.fill(1.0f);
+            from.fill(1.0f);
             for (auto& r : bandReduction)
                 r.store(0.0f, std::memory_order_relaxed);
         }
@@ -264,7 +321,7 @@ namespace norm
             for (int i = 0; i < numSamples; ++i)
             {
                 mixed[ch][i] = bands[0][ch][i];
-                if (plan.multiband)
+                if (splits)
                 {
                     mixed[ch][i] = 0.0;
                     for (size_t b = 0; b < numBands; ++b)
@@ -272,6 +329,14 @@ namespace norm
                 }
             }
         }
+
+        if (shaped != 1.0f || shapedTarget != 1.0f)
+            for (int i = 0; i < numSamples; ++i)
+            {
+                shaped += juce::jlimit(-blendStep, blendStep, shapedTarget - shaped);
+                for (int ch = 0; ch < numChannels; ++ch)
+                    mixed[ch][i] = shaped == 0.0f ? raw[ch][i] : raw[ch][i] + shaped * (mixed[ch][i] - raw[ch][i]);
+            }
 
         const auto glueFrom = glueGain;
         auto glueDb = 0.0f;
@@ -287,7 +352,7 @@ namespace norm
                 }
                 glueEnvelope += glueSpeed * (power / numChannels - glueEnvelope);
             }
-            if (t != nullptr)
+            if (t != nullptr && ! t->gainOnly)
             {
                 // Both compressors share the limit: together they never take more.
                 const auto deepestBand = plan.multiband ? -gainToDb(*std::min_element(bandGain.begin(), bandGain.end())) : 0.0f;

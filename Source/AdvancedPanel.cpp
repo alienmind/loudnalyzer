@@ -71,19 +71,22 @@ void AdvancedPanel::resized()
     resetButton.setBounds(buttons.removeFromRight(150));
     area.removeFromTop(66);
 
-    // The first group on the left, the others on the right.
+    // Multiband and Glue on the left, the others on the right.
     headings.clear();
     auto left = area.removeFromLeft((area.getWidth() - 30) / 2);
     area.removeFromLeft(30);
     juce::String group;
+    std::array<bool, 2> used {};
     for (size_t i = 0; i < rows.size(); ++i)
     {
         const juce::String name = advancedParameters[i].group;
-        auto& column = name == advancedParameters[0].group ? left : area;
+        const auto isLeft = name == "Multiband" || name == "Glue";
+        auto& column = isLeft ? left : area;
         if (name != group)
         {
-            if (headings.size() > 1)
+            if (used[isLeft])
                 column.removeFromTop(6);
+            used[isLeft] = true;
             headings.push_back({ name, column.removeFromTop(24) });
             group = name;
         }

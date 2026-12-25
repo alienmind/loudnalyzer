@@ -105,6 +105,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/SplitPanel.cpp
     Source/AdvancedPanel.cpp
     Source/OwnAnalysisPanel.cpp
+    Source/PdfReport.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 

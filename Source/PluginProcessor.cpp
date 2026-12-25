@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "Advanced.h"
+#include "Core/Splitter.h"
 #include "PluginEditor.h"
 #include <algorithm>
 
@@ -9,6 +10,34 @@ namespace
 {
     constexpr int stateVersion = 1;
     const juce::Identifier profileProperty { "profile" }, detailProperty { "detail" }, recordProperty { "record" };
+
+    constexpr int choicesMarker = 0x31474e53;   // "SNG1"
+
+    void loadChoices(juce::InputStream& in, SongChoices& choices)
+    {
+        if (in.readInt() != choicesMarker)
+            return;
+        const auto count = [&in](int most) { const auto n = in.readInt(); return n > most ? 0 : n; };
+        for (auto n = count(maxTracks * 4); n > 0 && ! in.isExhausted(); --n)
+            choices.gainOnly.push_back(in.readDouble());
+        for (auto n = count(maxTracks); n > 0 && ! in.isExhausted(); --n)
+        {
+            Shaped x;
+            for (auto k = count(200); k > 0; --k)
+                x.key.push_back(in.readFloat());
+            x.lufs = in.readFloat();
+            x.truePeakDb = in.readFloat();
+            for (auto& power : x.powerByPeak)
+                power = in.readFloat();
+            for (auto k = count(4 * 3600); k > 0 && ! in.isExhausted(); --k)
+            {
+                const double time = in.readFloat();
+                x.peakBySecond.push_back({ time, (float) in.readShort() / 100.0f });
+            }
+            if (std::isfinite(x.lufs) && std::isfinite(x.truePeakDb) && x.lufs > silenceDb)
+                choices.shaped.push_back(std::move(x));
+        }
+    }
 
     /** Tells whether two plans are about the same music. Coarse, so that a reload matches. */
     juce::String describe(const AlbumPlan& album)
@@ -51,6 +80,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::create
     layout.add(makeBool(glueId, "Glue", d.glue));
     layout.add(makeBool(upwardId, "Upward compression", d.upward));   // "equalTracks" was a switch in the betas: do not use that id again
     layout.add(makeBool(peakId, "Peak control", d.peakControl));
+    layout.add(makeBool(monoId, "Mono repair", d.monoRepair));
+    layout.add(makeBool(toneId, "Tone match", d.toneMatch));
     for (const auto& a : advancedParameters)
     {
         juce::NormalisableRange<float> range(a.from, a.to, a.step);
@@ -76,6 +107,7 @@ LoudnalyzerProcessor::LoudnalyzerProcessor()
     for (auto* p : getParameters())
         p->addListener(this);
     startThread(juce::Thread::Priority::low);
+    shapeMeter.startThread(juce::Thread::Priority::low);
 }
 
 LoudnalyzerProcessor::~LoudnalyzerProcessor()
@@ -86,6 +118,7 @@ LoudnalyzerProcessor::~LoudnalyzerProcessor()
         saveOptions();
     cancelPendingUpdate();
     engineer.stop();
+    shapeMeter.stopThread(-1);
     // No time limit: JUCE kills a thread that is late, and one killed while it holds a lock of Windows freezes the whole
     // DAW. On a busy computer this thread can be late, its priority is low. run() always ends.
     stopThread(-1);
@@ -189,6 +222,8 @@ Settings LoudnalyzerProcessor::readSettings() const
     s.glue = get(glueId) >= 0.5f;
     s.upward = get(upwardId) >= 0.5f;
     s.peakControl = get(peakId) >= 0.5f;
+    s.monoRepair = get(monoId) >= 0.5f;
+    s.toneMatch = get(toneId) >= 0.5f;
     s.silenceLufs = get(silenceId);
     s.minGapSeconds = get(gapId);
     for (const auto& a : advancedParameters)
@@ -334,7 +369,7 @@ void LoudnalyzerProcessor::update(bool force)
     lastPlanTime = now;
 
     auto next = std::make_shared<AlbumView>();
-    next->album = makePlan(input.findTracks(settings, joins), settings, trims, listening ? lastInputSeconds : -1.0);
+    next->album = makePlan(input.findTracks(settings, joins), settings, choices, listening ? lastInputSeconds : -1.0);
     next->listening = listening;
     planForAudio.write(next->album.plan);
     const auto heard = next->album.plan.trackAt(player.getSeconds());
@@ -365,6 +400,64 @@ void LoudnalyzerProcessor::update(bool force)
     view = std::move(next);
 }
 
+//==============================================================================
+void LoudnalyzerProcessor::ShapeMeter::run()
+{
+    while (! threadShouldExit())
+    {
+        if (owner.measureNext())
+            continue;
+        busy = false;
+        wait(300);
+    }
+}
+
+/** True when a song was measured, so there may be another one. */
+bool LoudnalyzerProcessor::measureNext()
+{
+    const auto v = getView();
+    const auto quiet = [this] { return ! live.playing && ! shapeMeter.threadShouldExit(); };
+    if (! quiet() || v->listening || ! player.isRecording() || player.isBusy())
+        return false;
+    for (size_t i = 0; i < v->album.tracks.size(); ++i)
+    {
+        const auto& t = v->album.tracks[i];
+        if (t.measured || ! t.stats.wholeHeard || ! player.hasAll(t.stats.start, t.stats.end))
+            continue;
+        shapeMeter.busy = true;
+        // Someone who turns a knob changes the plan many times: wait until they stop.
+        for (int n = 0; n < 5; ++n)
+            if (shapeMeter.wait(100); getView() != v)
+                return true;
+        Shaped shaped;
+        // A new view with the same sound before the gain, as after a new target, is no reason to start again.
+        auto last = v;
+        const auto stillWanted = [&]
+        {
+            const auto now = getView();
+            if (now != last)
+            {
+                if (now->album.tracks.size() <= i || ! isSameShape(shapeKey(now->album.tracks[i].stats, now->album.plan, (int) i), shapeKey(t.stats, v->album.plan, (int) i)))
+                    return false;
+                last = now;
+            }
+            return quiet();
+        };
+        if (! measureShaped(player, v->album.plan, t.stats, (int) i, shaped, stillWanted))
+            continue;
+        const juce::ScopedLock sl(albumLock);
+        if (! stillWanted())
+            return true;
+        // Some older ones are kept: switching something off and on again then needs no new measurement.
+        if (choices.shaped.size() >= 4 * (size_t) maxTracks)
+            choices.shaped.erase(choices.shaped.begin());
+        choices.shaped.push_back(std::move(shaped));
+        update(true);
+        return true;
+    }
+    return false;
+}
+
 std::shared_ptr<const AlbumView> LoudnalyzerProcessor::getView() const
 {
     const juce::ScopedLock vl(viewLock);
@@ -380,7 +473,7 @@ void LoudnalyzerProcessor::clearAlbum()
     input.clear();
     output.clear();
     joins.clear();
-    trims.clear();
+    choices = {};
     notes = {};
     notesReply = notesAlbum = aiError = {};
     update(true);
@@ -389,10 +482,21 @@ void LoudnalyzerProcessor::clearAlbum()
 void LoudnalyzerProcessor::setTrim(const TrackStats& t, float db)
 {
     const juce::ScopedLock sl(albumLock);
+    auto& trims = choices.trims;
     trims.erase(std::remove_if(trims.begin(), trims.end(),
                                [&t](const Trim& x) { return x.time >= t.cutBefore && x.time < t.cutAfter; }), trims.end());
     if (db != 0.0f)
         trims.push_back({ 0.5 * (t.start + t.end), db });
+    update(true);
+}
+
+void LoudnalyzerProcessor::setGainOnly(const TrackStats& t, bool on)
+{
+    const juce::ScopedLock sl(albumLock);
+    auto& all = choices.gainOnly;
+    all.erase(std::remove_if(all.begin(), all.end(), [&t](double time) { return time >= t.cutBefore && time < t.cutAfter; }), all.end());
+    if (on)
+        all.push_back(0.5 * (t.start + t.end));
     update(true);
 }
 
@@ -495,7 +599,10 @@ void LoudnalyzerProcessor::stopAsking()
 juce::String LoudnalyzerProcessor::getReport() const
 {
     const auto v = getView();
-    juce::String text = "Track\tStart\tEnd\tLUFS\tLRA\tTrue peak dBTP\tGain dB\tExpected LUFS\tResult LUFS\tResult dBTP\tAI engineer\tMeasured\n";
+    // Only with titles, so the columns stay where they were without.
+    const auto titles = getTitles();
+    const auto named = titles.joinIntoString({}).trim().isNotEmpty();
+    juce::String text = juce::String("Track") + (named ? "\tTitle" : "") + "\tStart\tEnd\tLUFS\tLRA\tTrue peak dBTP\tGain dB\tExpected LUFS\tResult LUFS\tResult dBTP\tAI engineer\tMeasured\n";
     const auto listed = [](const std::vector<Advice>& list)
     {
         juce::StringArray items;
@@ -508,7 +615,10 @@ juce::String LoudnalyzerProcessor::getReport() const
         const auto& p = v->album.tracks[i];
         const auto& r = v->results[i];
         const auto played = r.lufs > silenceDb;
-        text << (int) i + 1 << "\t" << formatTime(p.stats.start) << "\t" << formatTime(p.stats.end)
+        text << (int) i + 1;
+        if (named)
+            text << "\t" << titles[(int) i].trim().replaceCharacters("\t", " ");
+        text << "\t" << formatTime(p.stats.start) << "\t" << formatTime(p.stats.end)
              << "\t" << juce::String(p.stats.lufs, 1) << "\t" << juce::String(p.stats.range, 1)
              << "\t" << juce::String(p.stats.truePeakDb, 1)
              << "\t" << (p.gainDb >= 0.0f ? "+" : "") << juce::String(p.gainDb, 1)
@@ -543,6 +653,17 @@ void LoudnalyzerProcessor::setProfile(int index)
 int LoudnalyzerProcessor::getProfile() const
 {
     return matchProfile(chosenProfile, parameters.getRawParameterValue(targetId)->load(), parameters.getRawParameterValue(ceilingId)->load());
+}
+
+void LoudnalyzerProcessor::setTitle(int track, const juce::String& title)
+{
+    auto titles = getTitles();
+    while (titles.size() <= track)
+        titles.add({});
+    titles.set(track, title.replaceCharacters("\r\n", "  ").trim());
+    while (! titles.isEmpty() && titles[titles.size() - 1].isEmpty())
+        titles.remove(titles.size() - 1);
+    setAlbumText(titlesText, titles.joinIntoString("\n"));
 }
 
 void LoudnalyzerProcessor::setAlbumText(const juce::Identifier& id, const juce::String& value)
@@ -606,8 +727,8 @@ void LoudnalyzerProcessor::getStateInformation(juce::MemoryBlock& dest)
     out.writeInt((int) joins.size());
     for (auto j : joins)
         out.writeDouble(j);
-    out.writeInt((int) trims.size());
-    for (const auto& t : trims)
+    out.writeInt((int) choices.trims.size());
+    for (const auto& t : choices.trims)
     {
         out.writeDouble(t.time);
         out.writeFloat(t.db);
@@ -618,6 +739,40 @@ void LoudnalyzerProcessor::getStateInformation(juce::MemoryBlock& dest)
     input.save(zip);
     output.save(zip);
     input.saveCross(zip);
+
+    // At the end, so that older versions still read all of the above.
+    const auto pack = [&zip](float db) { zip.writeShort((short) juce::roundToInt(100.0f * juce::jlimit(-300.0f, 300.0f, db))); };
+    zip.writeInt(choicesMarker);
+    zip.writeInt((int) choices.gainOnly.size());
+    for (auto time : choices.gainOnly)
+        zip.writeDouble(time);
+    // Only what is in use: the rest is worked out again when it is needed and the recording is there.
+    std::vector<const Shaped*> used;
+    const auto v = getView();
+    for (size_t i = 0; i < v->album.tracks.size(); ++i)
+        for (const auto& x : choices.shaped)
+            if (isSameShape(x.key, shapeKey(v->album.tracks[i].stats, v->album.plan, (int) i)))
+            {
+                used.push_back(&x);
+                break;
+            }
+    zip.writeInt((int) used.size());
+    for (const auto* x : used)
+    {
+        zip.writeInt((int) x->key.size());
+        for (auto value : x->key)
+            zip.writeFloat(value);
+        zip.writeFloat(x->lufs);
+        zip.writeFloat(x->truePeakDb);
+        for (auto power : x->powerByPeak)
+            zip.writeFloat((float) power);
+        zip.writeInt((int) x->peakBySecond.size());
+        for (const auto& m : x->peakBySecond)
+        {
+            zip.writeFloat((float) m.time);
+            pack(m.db);
+        }
+    }
 }
 
 void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
@@ -639,13 +794,13 @@ void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
 
     const juce::ScopedLock sl(albumLock);
     joins.clear();
-    trims.clear();
+    choices = {};
     for (auto n = in.readInt(); n > 0 && ! in.isExhausted(); --n)
         joins.push_back(in.readDouble());
     for (auto n = in.readInt(); n > 0 && ! in.isExhausted(); --n)
     {
         const auto time = in.readDouble();
-        trims.push_back({ time, in.readFloat() });
+        choices.trims.push_back({ time, in.readFloat() });
     }
     notesReply = in.readString();
     notesAlbum = in.readString();
@@ -655,7 +810,10 @@ void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
     if (! input.load(zip) || ! output.load(zip))
         output.clear();
     else
+    {
         input.loadCross(zip);
+        loadChoices(zip, choices);
+    }
     update(true);
 }
 
