@@ -28,17 +28,19 @@ jobs:
         run: cmake -B build -A x64 "-DLOUDNALYZER_LTO=$env:LTO"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_AAX --target LoudnalyzerTests
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target Loudnalyzer_AAX --target LoudnalyzerTests --target LoudnalyzerVst2Load
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
 
+      - name: Load the finished VST2
+        run: build/Release/LoudnalyzerVst2Load.exe build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll
+
       - name: Package
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $a = "build/Loudnalyzer_artefacts/Release"
-          Compress-Archive -Path "$a/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-vst3.zip"
-          Compress-Archive -Path "$a/AAX/Loudnalyzer.aaxplugin" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-aax-experimental.zip"
+          tools/package-windows.ps1 -Build build -Zip "dist/Loudnalyzer-$env:VERSION-windows-64bit.zip" -Commit $env:GITHUB_SHA
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/AAX/Loudnalyzer.aaxplugin" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-aax-experimental.zip"
           Copy-Item tools/loudnalyzer-diagnose.cmd dist
 
       # Inno Setup 6 is preinstalled on windows-latest.
@@ -56,7 +58,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # For 32 bit DAWs. VST3 only, no installer.
+  # For 32 bit DAWs. VST3 and VST2, no installer.
   windows-32bit:
     runs-on: windows-latest
     steps:
@@ -66,15 +68,18 @@ jobs:
         run: cmake -B build -A Win32 "-DLOUDNALYZER_LTO=$env:LTO"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target LoudnalyzerTests
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
 
+      - name: Load the finished VST2
+        run: build/Release/LoudnalyzerVst2Load.exe build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll
+
       - name: Package
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-32bit-vst3.zip"
+          tools/package-windows.ps1 -Build build -Zip "dist/Loudnalyzer-$env:VERSION-windows-32bit.zip" -Commit $env:GITHUB_SHA
 
       - uses: actions/upload-artifact@v4
         with:
@@ -102,7 +107,7 @@ jobs:
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
 
-      - name: Load the finished DLL
+      - name: Load the finished VST2
         run: build/Release/LoudnalyzerVst2Load.exe build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll
 
       # The runner is not Windows 7, so this looks for what Windows 7 would refuse to load.
@@ -124,10 +129,7 @@ jobs:
       - name: Package
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          # GPLv3 asks for its text and the way to the source next to the binary.
-          Copy-Item build/_deps/fst-src/LICENSE LICENSE-GPLv3.txt
-          (Get-Content tools/windows7-readme.txt -Raw).Replace('@COMMIT@', $env:GITHUB_SHA) | Set-Content README.txt -Encoding ascii
-          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3", "build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll", "tools/loudnalyzer-diagnose.cmd", LICENSE-GPLv3.txt, README.txt -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}.zip"
+          tools/package-windows.ps1 -Build build -Zip "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}.zip" -Commit $env:GITHUB_SHA -Windows7
 
       - uses: actions/upload-artifact@v4
         with:
@@ -216,10 +218,11 @@ jobs:
 
           **Windows**
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
-          - **VST3**: or unzip and copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
-          - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
-          - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit.zip\` or \`-32bit\`, whichever your DAW is. It holds a VST3, and a VST2 for DAWs that do not find the VST3. Install one of them, the README.txt inside says how: a project saved with one does not open with the other. Not tried on a real Windows 7 yet. GPLv3.
-          - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the Windows 7 ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
+          - **Without the installer**: \`Loudnalyzer-$VERSION-windows-64bit.zip\`. Copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
+          - **VST2**: every ZIP and the installer also have one, for DAWs without VST3. Install only one of the two: a project saved with one does not open with the other. No DAW has been tried with it yet.
+          - **32 bit**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit.zip\`. The README.txt inside says where the files go.
+          - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit.zip\` or \`-32bit\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet.
+          - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
 
           **macOS** 10.13 or later, Apple Silicon and Intel. It passes all automatic checks and Apple's Audio Unit check on GitHub, but nobody has tried it in a DAW yet.
           - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`, with VST3 and Audio Unit. Not notarized by Apple, so macOS blocks it first: open it once, then System Settings > Privacy & Security > Open Anyway.

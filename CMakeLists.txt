@@ -8,7 +8,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Loudnalyzer VERSION 0.2.0 LANGUAGES C CXX)
+project(Loudnalyzer VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,8 +35,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 # JUCE needs the headers of VST2, which Steinberg no longer gives out. These were written without them and are under
-# GPLv3, like the Windows 7 binaries already are. Never use them in the other builds, and never add Steinberg's own.
-if(LOUDNALYZER_WINDOWS7)
+# GPLv3, which goes together with the AGPLv3 of JUCE 8 and the GPLv3 of JUCE 7. Never add Steinberg's own.
+if(WIN32)
     FetchContent_Declare(
         fst
         GIT_REPOSITORY https://git.iem.at/zmoelnig/FST.git
@@ -81,7 +81,7 @@ if(APPLE)
 elseif(LOUDNALYZER_WINDOWS7)
     set(LOUDNALYZER_FORMATS VST3 VST)
 elseif(WIN32)
-    set(LOUDNALYZER_FORMATS VST3 AAX)
+    set(LOUDNALYZER_FORMATS VST3 VST AAX)
 else()
     set(LOUDNALYZER_FORMATS VST3)
 endif()
@@ -183,7 +183,7 @@ if(LOUDNALYZER_BUILD_TESTS)
     target_link_libraries(LoudnalyzerTests PRIVATE Loudnalyzer)
 
     # Loads the finished DLL.
-    if(LOUDNALYZER_WINDOWS7)
+    if(WIN32)
         add_executable(LoudnalyzerVst2Load tests/Vst2Load.cpp)
         target_include_directories(LoudnalyzerVst2Load PRIVATE ${LOUDNALYZER_VST2_HEADERS})
         target_link_libraries(LoudnalyzerVst2Load PRIVATE user32)
