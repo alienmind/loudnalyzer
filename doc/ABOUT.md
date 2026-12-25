@@ -36,7 +36,9 @@ has used it in a DAW yet.
 
 In a new plugin every option is on, except the detailed timeline. Projects you saved before keep their own switches.
 
-[Download 0.2.0 for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
+**0.2.1**, one day later, is the same plugin. Its Windows files also hold a VST2, for DAWs that only know the old format.
+
+[Download the latest version for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
 
 ## How it works
 
@@ -70,6 +72,7 @@ It is not a mastering suite. It makes small, careful corrections and leaves the 
 ## Formats
 
 - **VST3** for Windows and macOS.
+- **VST2** for Windows, only for DAWs without VST3. Not tried in a DAW yet. A project saved with one does not open with the other.
 - **Audio Unit** for macOS. It passes Apple's check, and is not notarized: macOS asks you to allow the installer.
 - **AAX: experimental.** It builds, but it has never run in Pro Tools, and it is not PACE-signed, so
   only Pro Tools Developer can load it.
