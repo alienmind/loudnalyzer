@@ -1,4 +1,5 @@
 #include "Player.h"
+#include <utility>
 
 namespace norm
 {
@@ -50,6 +51,7 @@ namespace norm
         {
             const juce::ScopedLock sl(indexLock);
             slots.clear();
+            holes.clear();
         }
         notify();
     }
@@ -57,7 +59,7 @@ namespace norm
     bool Player::has(double seconds) const
     {
         const juce::ScopedLock sl(indexLock);
-        return seconds >= 0.0 && seconds < (double) slots.size() && slots[(size_t) seconds] != unknown;
+        return seconds >= 0.0 && seconds < (double) slots.size() && isWhole((int) seconds);
     }
 
     bool Player::hasAll(double start, double end) const
@@ -65,7 +67,10 @@ namespace norm
         const juce::ScopedLock sl(indexLock);
         if (start < 0.0 || end <= start || end > (double) slots.size())
             return false;
-        return std::none_of(slots.begin() + (int) start, slots.begin() + (int) std::ceil(end), [](int slot) { return slot == unknown; });
+        for (auto second = (int) start; second < (int) std::ceil(end); ++second)
+            if (! isWhole(second))
+                return false;
+        return true;
     }
 
     bool Player::readSecond(int second, std::vector<float>& frames)
@@ -74,7 +79,7 @@ namespace norm
         auto slot = unknown;
         {
             const juce::ScopedLock sl(indexLock);
-            if (juce::isPositiveAndBelow(second, (int) slots.size()))
+            if (juce::isPositiveAndBelow(second, (int) slots.size()) && isWhole(second))
                 slot = slots[(size_t) second];
         }
         if (slot == unknown)
@@ -149,23 +154,45 @@ namespace norm
 
         for (int start = 0; start < numSamples; start += blockSize)
         {
-            const auto scope = recorded.write(1);
-            if (scope.blockSize1 == 0)
+            const auto size = juce::jmin(blockSize, numSamples - start);
+            // The last place is kept for tellLoss().
+            if (recorded.getFreeSpace() < 2)
             {
+                const auto first = lostTo > lostFrom ? juce::jmin(lostFrom, position + start) : position + start;
+                lostTo = lostTo > lostFrom ? juce::jmax(lostTo, position + start + size) : position + start + size;
+                lostFrom = first;
                 problem.store(Problem::tooSlow, std::memory_order_relaxed);
-                return;
+                continue;
             }
+            const auto scope = recorded.write(1);
             auto& block = recordedBlocks[(size_t) scope.startIndex1];
             block.position = position + start;
             block.rate = rate.load(std::memory_order_relaxed);
-            block.size = juce::jmin(blockSize, numSamples - start);
+            block.size = size;
+            block.lostFrom = std::exchange(lostFrom, 0);
+            block.lostTo = std::exchange(lostTo, 0);
             for (int ch = 0; ch < 2; ++ch)
                 std::copy_n(data[juce::jmin(ch, channels - 1)] + start, block.size, block.data[ch]);
         }
     }
 
+    /** When nothing is recorded after a loss, there is no block to tell of it. */
+    void Player::tellLoss()
+    {
+        if (lostTo <= lostFrom || recorded.getFreeSpace() < 1)
+            return;
+        const auto scope = recorded.write(1);
+        auto& block = recordedBlocks[(size_t) scope.startIndex1];
+        block.position = lostTo;
+        block.rate = rate.load(std::memory_order_relaxed);
+        block.size = 0;
+        block.lostFrom = std::exchange(lostFrom, 0);
+        block.lostTo = std::exchange(lostTo, 0);
+    }
+
     void Player::cut()
     {
+        tellLoss();
         if (playing.load(std::memory_order_relaxed))
             playing = false;
         fade = 0.0f;
@@ -306,6 +333,8 @@ namespace norm
                 chunkData.assign((size_t) chunkFrames * 2, 0.0f);
                 bytes.resize((size_t) chunkFrames * bytesPerFrame);
             }
+            if (block.lostTo > block.lostFrom)
+                addHole(block.lostFrom, block.lostTo);
             if (block.position < 0 || block.position + block.size > (juce::int64) maxChunks * chunkFrames)
                 continue;
             for (int i = 0; i < block.size;)
@@ -319,10 +348,51 @@ namespace norm
                     chunkData[(size_t) (first + k) * 2 + 1] = block.data[1][i + k];
                 }
                 unsaved = true;
+                fillHole(chunk, first, n);
                 i += n;
             }
         }
         return any;
+    }
+
+    void Player::addHole(juce::int64 lost, juce::int64 end)
+    {
+        lost = juce::jmax((juce::int64) 0, lost);
+        end = juce::jmin(end, (juce::int64) maxChunks * chunkFrames);
+        const juce::ScopedLock sl(indexLock);
+        while (lost < end)
+        {
+            const auto second = (int) (lost / chunkFrames);
+            const auto start = (juce::int64) second * chunkFrames;
+            const juce::Range<int> hole((int) (lost - start), (int) (juce::jmin(end, start + chunkFrames) - start));
+            const auto known = holes.find(second);
+            holes[second] = known == holes.end() ? hole : known->second.getUnionWith(hole);
+            lost = start + chunkFrames;
+        }
+        problem = Problem::tooSlow;
+    }
+
+    /** Playing the place again closes it, from the front or from the back. */
+    void Player::fillHole(int second, int first, int size)
+    {
+        const juce::ScopedLock sl(indexLock);
+        const auto hole = holes.find(second);
+        if (hole == holes.end())
+            return;
+        auto start = hole->second.getStart(), end = hole->second.getEnd();
+        if (first <= start && first + size > start)
+            start = first + size;
+        if (first < end && first + size >= end)
+            end = first;
+        if (start < end)
+        {
+            hole->second = { start, end };
+            return;
+        }
+        holes.erase(hole);
+        auto slow = Problem::tooSlow;
+        if (holes.empty())
+            problem.compare_exchange_strong(slow, Problem::none);
     }
 
     void Player::openChunk(int index)
@@ -423,6 +493,7 @@ namespace norm
         {
             const juce::ScopedLock sl(indexLock);
             slots.clear();
+            holes.clear();
         }
         freeSlots.clear();
         nextSlot = 0;

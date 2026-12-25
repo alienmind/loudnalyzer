@@ -87,7 +87,8 @@ A song that gets only its gain takes the sound from before all filters. For Mono
 
 `Core/Player` works while Record is on, as it is in a new plugin. In Listen the audio thread queues the input (8192 blocks of 256
 samples). The player's own thread writes it to a temporary file, one chunk per second of the timeline, 24 bit
-with 12 dB of headroom, silent seconds left out. For playback the same thread reads the file, resamples when
+with 12 dB of headroom, silent seconds left out. When the disk falls behind, blocks are
+dropped: the thread is told which frames, and such a second does not count as recorded until they were played again. For playback the same thread reads the file, resamples when
 the rate changed, and runs it through two Chains, one passing and one correcting, from 1.5 s before the start
 so the compressors have settled. Both streams go to the audio thread side by side, so A/B is a crossfade.
 `process` calls `render` only in Correct, with the host stopped, not bypassed and not offline; otherwise `cut`.

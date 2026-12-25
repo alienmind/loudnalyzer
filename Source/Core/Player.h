@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <map>
 #include <vector>
 #include "Chain.h"
 
@@ -21,7 +22,7 @@ namespace norm
         void setRecording(bool);
         bool isRecording() const { return recording.load(); }
         void clear();
-        /** Whether this second of the timeline was recorded. */
+        /** Whether this second of the timeline was recorded, without a hole where the disk was too slow. */
         bool has(double seconds) const;
         /** The same for all of a piece. */
         bool hasAll(double from, double to) const;
@@ -82,12 +83,16 @@ namespace norm
         static constexpr int maxChunks = 4 * 3600;
         static constexpr float headroom = 4.0f;   // the file holds 24 bit integers, a master bus can go over 0 dB
 
-        struct Recorded { juce::int64 position = 0; double rate = 0.0; int size = 0; float data[2][blockSize]; };
+        struct Recorded { juce::int64 position = 0, lostFrom = 0, lostTo = 0; double rate = 0.0; int size = 0; float data[2][blockSize]; };
         struct Work { std::array<float, numBands> bands {}; float glue = 0.0f, lift = 0.0f, limiter = 0.0f; };
         struct Played { int request = 0; bool last = false; juce::int64 position = 0; Work work; float a[2][blockSize], b[2][blockSize], c[2][blockSize]; };
 
         void run() override;
         bool saveRecorded();
+        void addHole(juce::int64 lostFrom, juce::int64 lostTo);
+        void fillHole(int second, int first, int size);
+        bool isWhole(int second) const { return slots[(size_t) second] != unknown && holes.count(second) == 0; }
+        void tellLoss();
         void openChunk(int);
         void saveChunk();
         void eraseFile();
@@ -103,11 +108,13 @@ namespace norm
         std::vector<Recorded> recordedBlocks;
         static constexpr auto nowhere = std::numeric_limits<juce::int64>::min();
         juce::int64 expected = nowhere;
+        juce::int64 lostFrom = 0, lostTo = 0;   // dropped because the queue was full, and not told to the thread yet
 
         // The file: one chunk per second of the timeline, in the order they came. Silent ones are not stored.
         static constexpr int unknown = -2, silent = -1;
         mutable juce::CriticalSection indexLock;
         std::vector<int> slots;               // place in the file of every second
+        std::map<int, juce::Range<int>> holes;   // seconds where blocks were dropped, and which frames were not recorded since
         std::vector<int> freeSlots;
         int nextSlot = 0;
         double tapeRate = 0.0;
