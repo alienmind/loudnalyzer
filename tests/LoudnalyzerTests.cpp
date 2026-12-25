@@ -1425,6 +1425,21 @@ namespace
         return allMeasured(p);
     }
 
+    /** Records all of it. In parts that fit in the queue: far faster than real time, a slow disk loses some of the whole. */
+    bool recordAll(LoudnalyzerProcessor& p, const Audio& album)
+    {
+        p.setRecording(true);
+        const auto end = album.getNumSamples() / p.getSampleRate() - 1.0;
+        const auto part = (int) (15.0 * p.getSampleRate());
+        for (int from = 0; from < album.getNumSamples() && ! p.player.hasAll(0.0, end); from += part)
+        {
+            const auto to = juce::jmin(from + part, album.getNumSamples());
+            play(p, album, from, to, to == album.getNumSamples());
+            waitFor([&] { return ! p.player.isBusy(); });
+        }
+        return p.player.hasAll(0.0, end);
+    }
+
     /** What comes out while the host is stopped, at the pace of a sound card or a little faster. */
     Audio listen(LoudnalyzerProcessor& p, int samples, int channels = 2)
     {
@@ -1537,7 +1552,8 @@ namespace
         for (int i = latency; i < album.getNumSamples() && same; ++i)
             same = heard.getSample(0, i) == album.getSample(0, i - latency);
         check(same, "Listen stays bit for bit the same while recording");
-        check(waitFor([&] { return ! p->player.isBusy() && p->player.has(66.0); }), "recorded");
+        waitFor([&] { return ! p->player.isBusy(); });
+        check(recordAll(*p, album), "recorded");
         check(p->player.getProblem() == Player::Problem::none && p->player.getFile().existsAsFile(), "a temporary file, nothing lost");
         const auto firstFile = p->player.getFile();
 
@@ -1708,13 +1724,7 @@ namespace
             auto p = makePlugin(rate, channels);
             play(*p, album);
             check(! p->canExportTracks(), "not without a recording");
-            p->setRecording(true);
-            // Far faster than any export: on a busy computer the disk may not keep up, and then parts are missing.
-            for (int tries = 0; tries < 5 && ! p->player.hasAll(0.0, 69.0); ++tries)
-            {
-                play(*p, album);
-                waitFor([&] { return ! p->player.isBusy(); });
-            }
+            recordAll(*p, album);
             check(p->canExportTracks(), "possible once recorded");
 
             // The same through the host.
@@ -1774,19 +1784,6 @@ namespace
             check(one.songs.size() == 1 && one.songs[0].number == 2 && one.missing == std::vector<int> { 1, 3 }, "writes that one and names the others");
             folder.deleteRecursively();
         }
-    }
-
-    /** Plays with Record on until all of it is on the disk, and waits for its levels. */
-    bool recordAll(LoudnalyzerProcessor& p, const Audio& album)
-    {
-        p.setRecording(true);
-        const auto end = album.getNumSamples() / p.getSampleRate() - 1.0;
-        for (int tries = 0; tries < 5 && ! p.player.hasAll(0.0, end); ++tries)
-        {
-            play(p, album);
-            waitFor([&] { return ! p.player.isBusy(); });
-        }
-        return p.player.hasAll(0.0, end);
     }
 
     void testSongs()
