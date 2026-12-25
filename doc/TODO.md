@@ -90,7 +90,11 @@ Two different jobs, so not one answer:
 
 - **Hear the difference**: a third button next to A and B that plays only what was changed. The most honest check of all of the above.
 - **Dither** for 16 bit files in Export as split tracks. It writes 24 bit now.
+- **Own AI analysis**: the maintainer compares other models by hand. When one is better, add it as a service in AI settings.
 - **Report** per song after export: loudness, true peak, clipped samples.
+- **Report as PDF** (idea of the maintainer, after 0.1.0): the table, all recommendations, and per track a picture of the
+  graph around each peak or band that is named, with the place marked. JUCE cannot write PDF, so it needs a small writer:
+  text and JPEG pictures are enough. The pictures come from the panels that exist, drawn off screen.
 
 ## Better numbers
 
@@ -156,7 +160,8 @@ Neither now. The extension only for gapless albums and song names. Satellites ar
 
 ## Release
 
-- After the first release: the card and the page, see `doc/PUBLISHING.md`.
+- v0.1.0 also brings the diagnostics script, `tools/loudnalyzer-diagnose.cmd`: as a file of the release and inside both
+  Windows 7 zips. The workflow does it. Check that it is there.
 - An About panel with the version. Ask the designer for an icon with fewer bars for small sizes.
 - Try both installers on a clean machine. Signing: Windows, Apple Developer ID and notarization, PACE for AAX.
 - macOS: keep the AI key in the Keychain instead of a plain file. Check that hosts do not ask for

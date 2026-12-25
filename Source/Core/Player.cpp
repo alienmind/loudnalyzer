@@ -223,6 +223,12 @@ namespace norm
                 }
                 if (block.last)
                     playing.store(false, std::memory_order_relaxed);
+                const auto work = wantedSide > 0.0f ? block.work : Work();
+                for (size_t band = 0; band < numBands; ++band)
+                    heardWork.bands[band].store(work.bands[band], std::memory_order_relaxed);
+                heardWork.glue.store(work.glue, std::memory_order_relaxed);
+                heardWork.lift.store(work.lift, std::memory_order_relaxed);
+                heardWork.limiter.store(juce::jmin(work.limiter, heardWork.limiter.load(std::memory_order_relaxed)), std::memory_order_relaxed);
             }
 
             fade = juce::jlimit(0.0f, 1.0f, fade + (playing.load(std::memory_order_relaxed) ? step : -step));
@@ -489,6 +495,11 @@ namespace norm
             original.process(a, numChannels, blockSize, seconds, now, false);
             processed.process(b, numChannels, blockSize, seconds, now, true);
 
+            for (int band = 0; band < numBands; ++band)
+                block.work.bands[(size_t) band] = processed.getBandReduction(band);
+            block.work.glue = processed.getGlueReduction();
+            block.work.lift = processed.getLift();
+            block.work.limiter = processed.takeLimiterReduction();
             block.request = current;
             block.position = outPosition - latency;
             outPosition += blockSize;

@@ -79,3 +79,4 @@ tmp/*
 
 # The designer's package. Its content is unpacked in doc/design/.
 doc/design/*.zip
+video/node_modules/

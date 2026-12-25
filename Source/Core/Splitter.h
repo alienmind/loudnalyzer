@@ -4,6 +4,7 @@
 #include <vector>
 #include "Album.h"
 #include "Player.h"
+#include "SongFiles.h"
 
 namespace norm
 {
@@ -17,7 +18,7 @@ namespace norm
 
     struct SplitSong
     {
-        juce::File source, file;
+        juce::File source, file;        // file: the WAV. The other formats have the same name
         int number = 0;
         double start = 0.0, end = 0.0;  // seconds in the source
         float lufs = silenceDb, truePeakDb = silenceDb;
@@ -37,15 +38,15 @@ namespace norm
         as they are, and nothing that exists is changed or replaced.
         One file: an album, cut into its songs. Several files: each holds one song, and only the
         silence around it goes. Takes seconds: never call it on the audio or the message thread.
-        progress gets 0 to 1 and returns false to stop, which removes what was written. */
-    SplitResult splitExport(const std::vector<juce::File>&, const KnownAlbum&, const Settings&,
+        The options name the files and say which other formats to write. progress gets 0 to 1 and returns false to stop, which removes what was written. */
+    SplitResult splitExport(const std::vector<juce::File>&, const KnownAlbum&, const Settings&, const FileOptions&,
                             const std::function<bool(float)>& progress);
 
     /** Writes every recorded song corrected, as an export with these settings would give it: one 24 bit WAV
         each, in a new folder inside parent. Only songs recorded from start to end. Fails when the
         recording changes meanwhile. Same rules for threads and progress as splitExport. */
     SplitResult exportRecorded(Player&, const AlbumPlan&, const std::vector<float>& loudness, const Settings&,
-                               const juce::File& parent, const std::function<bool(float)>& progress);
+                               const FileOptions&, const juce::File& parent, const std::function<bool(float)>& progress);
 
     /** Where the file starts on the timeline, in frames of 100 ms, by comparing the loudness of both.
         score: 1 is the same shape, 0 has nothing in common. */

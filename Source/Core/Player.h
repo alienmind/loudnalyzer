@@ -39,6 +39,13 @@ namespace norm
 
         std::atomic<bool> corrected { true }, sameLoudness { false };
 
+        // What the corrected side does to the sound that is heard, in dB. All 0 while the original is heard.
+        float getBandReduction(int band) const { return heardWork.bands[(size_t) band].load(); }
+        float getGlueReduction() const { return heardWork.glue.load(); }
+        float getLift() const { return heardWork.lift.load(); }
+        /** Deepest since the last call. */
+        float takeLimiterReduction() { return heardWork.limiter.exchange(0.0f); }
+
         // Any thread but the audio thread.
         /** changeDb: how much louder the corrected song is than the original. */
         void setPlan(const Plan&, float changeDb);
@@ -60,6 +67,8 @@ namespace norm
         void cut();
         /** Replaces the audio while playing. Leaves it alone otherwise. */
         void render(float* const* data, int channels, int numSamples);
+        /** The place that was heard last, or below 0. Unlike getSeconds() it never waits. */
+        double getHeardSeconds() const { return playing.load() ? heard.load() : -1.0; }
 
     private:
         static constexpr int blockSize = 256;
@@ -69,7 +78,8 @@ namespace norm
         static constexpr float headroom = 4.0f;   // the file holds 24 bit integers, a master bus can go over 0 dB
 
         struct Recorded { juce::int64 position = 0; double rate = 0.0; int size = 0; float data[2][blockSize]; };
-        struct Played { int request = 0; bool last = false; juce::int64 position = 0; float a[2][blockSize], b[2][blockSize]; };
+        struct Work { std::array<float, numBands> bands {}; float glue = 0.0f, lift = 0.0f, limiter = 0.0f; };
+        struct Played { int request = 0; bool last = false; juce::int64 position = 0; Work work; float a[2][blockSize], b[2][blockSize]; };
 
         void run() override;
         bool saveRecorded();
@@ -116,6 +126,7 @@ namespace norm
         std::vector<Played> playedBlocks;
         std::atomic<double> rate { 48000.0 }, heard { -1.0 };
         std::atomic<int> numChannels { 2 };
+        struct { std::array<std::atomic<float>, numBands> bands {}; std::atomic<float> glue { 0.0f }, lift { 0.0f }, limiter { 0.0f }; } heardWork;
 
         // The player's thread.
         int current = 0;                      // request being worked on

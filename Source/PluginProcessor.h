@@ -24,7 +24,9 @@ struct AlbumView
 };
 
 class LoudnalyzerProcessor : public juce::AudioProcessor,
-                             private juce::Thread
+                             private juce::Thread,
+                             private juce::AudioProcessorParameter::Listener,
+                             private juce::AsyncUpdater
 {
 public:
     LoudnalyzerProcessor();
@@ -67,6 +69,12 @@ public:
     int getProfile() const;
 
     /** Message thread. How the album is drawn, saved with the project. Not a parameter: it changes no sound. */
+    /** Texts of this album for its files: saved with the project. Message thread. */
+    juce::String getAlbumText(const juce::Identifier& id) const { return parameters.state[id].toString(); }
+    void setAlbumText(const juce::Identifier&, const juce::String&);
+    /** A choice that is no parameter: remembered for all projects. Message thread. */
+    static juce::var getOption(const juce::Identifier&);
+    static void setOption(const juce::Identifier&, const juce::var&);
     void setDetailed(bool);
     bool isDetailed() const;
 
@@ -82,6 +90,9 @@ public:
     /** Message thread. Sends the measurements to the user's AI service. The answer ends up in the
         view, an error in getAiError(). */
     void askEngineer();
+    /** The same by hand, with any AI: the request as a text, and what it answered. The error is empty when it was usable. */
+    juce::String getOwnRequest();
+    juce::String useOwnAnswer(const juce::String& reply);
     bool isAskingEngineer() const { return asking.load(); }
     void stopAsking();
     int getAskingSeconds() const { return (int) ((juce::Time::getMillisecondCounter() - askedAt) / 1000); }
@@ -100,11 +111,21 @@ public:
         std::array<std::atomic<float>, norm::numThirds> thirds {};
     };
     Live live;
+    // Of what is heard now: from the host, or from the player while that plays.
+    double getLiveSeconds() const { return player.isPlaying() ? player.getSeconds() : live.seconds.load(); }
+    bool isHeard() const { return live.playing || player.isPlaying(); }
+    float getBandReduction(int band) const { return player.isPlaying() ? player.getBandReduction(band) : chain.getBandReduction(band); }
+    float getGlueReduction() const { return player.isPlaying() ? player.getGlueReduction() : chain.getGlueReduction(); }
+    float getLift() const { return player.isPlaying() ? player.getLift() : chain.getLift(); }
+    float takeLimiterReduction() { const auto ofChain = chain.takeLimiterReduction(), ofPlayer = player.takeLimiterReduction(); return player.isPlaying() ? ofPlayer : ofChain; }
     norm::Chain chain;
     norm::Scope scope;
     int getLostFrames() const { return analyser.getLostFrames(); }
 
     juce::AudioProcessorValueTreeState parameters;
+
+    /** What the user last chose, for the next new plugin. A saved project keeps its own. The tests put another file here. */
+    static juce::File& optionsFile();
 
     static constexpr const char* modeId = "mode";
     static constexpr const char* targetId = "target";
@@ -123,10 +144,23 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void run() override;
+
+    // Only what the user changes by hand starts and ends a gesture: not automation, and not a project that loads.
+    void parameterValueChanged(int, float) override {}
+    void parameterGestureChanged(int index, bool starting) override;
+    void handleAsyncUpdate() override { saveOptions(); }
+    void loadOptions();
+    void saveOptions();
+    std::vector<std::atomic<bool>> touched;   // by parameter index: to be saved
+    std::atomic<bool> detailTouched { false };
+
     void process(juce::AudioBuffer<float>&, bool bypassed);
 
     // Audio thread, and hand-over to and from it.
     norm::Analyser analyser;
+    norm::Analyser playerAnalyser;   // only for the live meters: the player never changes a measurement
+    void showLive(const norm::Frame&, bool ofPlayer);
+    bool recentOfPlayer = false;
     norm::TripleBuffer<norm::Plan> planForAudio;
     std::atomic<float>* mode = nullptr;
 
@@ -146,6 +180,7 @@ private:
     int recentCount = 0;
 
     ai::Notes notes;
+    juce::String requestedAlbum;           // the one the last request by hand was about
     juce::String notesReply, notesAlbum;   // as answered, and the album it was about
     juce::String aiError;
     std::atomic<bool> asking { false };

@@ -1,0 +1,14 @@
+{
+  "voice": "elevenlabs",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "url": "www.alienmind.eu/loudnalyzer",
+  "elevenlabs": {
+    "voiceId": "vOTTZfWBDafA5FKkGZ5c",
+    "model": "eleven_v4",
+    "stability": 0.5,
+    "similarityBoost": 0.75,
+    "pauseSeconds": 0.8
+  }
+}

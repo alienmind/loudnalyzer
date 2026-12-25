@@ -39,6 +39,8 @@ namespace ai
     /** Measurements only: no audio, no names, no project. */
     juce::String makeFacts(const norm::AlbumPlan&, const norm::Settings&);
     juce::String systemPrompt();
+    /** All of it in one text, for any AI outside of the plugin: how to answer, the prompt and the facts. */
+    juce::String makeOwnRequest(const norm::AlbumPlan&, const norm::Settings&);
 
     /** Finds the JSON in the reply and drops everything malformed. False when nothing is usable. */
     bool parseNotes(const juce::String& reply, int numTracks, Notes&);

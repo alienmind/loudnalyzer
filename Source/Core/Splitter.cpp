@@ -134,6 +134,28 @@ namespace norm
             }
             return writer->flush() ? juce::String() : failed;
         }
+
+        /** Part of the time per song that goes into the other formats. */
+        float encodingShare(const FileOptions& o)
+        {
+            const auto work = (o.mp3 ? 8.0f : 0.0f) + (o.flac ? 1.0f : 0.0f) + (o.aiff ? 0.5f : 0.0f);
+            return work / (work + 1.0f);
+        }
+
+        SongInfo infoFor(const FileOptions& o, const SplitSong& song, int total, const juce::String& otherwise)
+        {
+            const auto title = o.titles[song.number - 1].trim();
+            return { song.number, total, title.isEmpty() ? otherwise : title, song.source.getFileNameWithoutExtension() };
+        }
+
+        /** Without a number in the pattern two songs may want the same name. */
+        juce::File pickFile(const juce::File& folder, const FileOptions& o, const SongInfo& info)
+        {
+            const auto name = makeFileName(o, info);
+            for (int i = 1;; ++i)
+                if (const auto file = folder.getChildFile(name + (i == 1 ? juce::String() : " (" + juce::String(i) + ")") + ".wav"); ! file.exists())
+                    return file;
+        }
     }
 
     Alignment alignLoudness(const std::vector<float>& timeline, const std::vector<float>& file)
@@ -185,7 +207,7 @@ namespace norm
         return fine;
     }
 
-    SplitResult splitExport(const std::vector<juce::File>& files, const KnownAlbum& known, const Settings& settings,
+    SplitResult splitExport(const std::vector<juce::File>& files, const KnownAlbum& known, const Settings& settings, const FileOptions& options,
                             const std::function<bool(float)>& progress)
     {
         SplitResult result;
@@ -212,7 +234,7 @@ namespace norm
         }
 
         // Measuring is most of the work.
-        constexpr float measuring = 0.8f;
+        const auto measuring = options.mp3 ? 0.4f : 0.8f;
         for (size_t i = 0; i < sources.size(); ++i)
         {
             juce::String error;
@@ -262,14 +284,20 @@ namespace norm
         if (result.folder.createDirectory().failed())
             return fail("Could not make a folder in " + parent.getFullPathName());
 
+        const auto total = result.followsTable ? (int) known.tracks.size() : (int) found.size();
         for (size_t i = 0; i < found.size(); ++i)
         {
-            auto& [source, song] = found[i];
-            song.file = result.folder.getChildFile(juce::String(song.number).paddedLeft('0', 2) + " - "
-                                                   + song.source.getFileNameWithoutExtension() + ".wav");
+            const auto source = found[i].first;
+            auto& song = found[i].second;
+            // Several files: each is called like its song.
+            const auto info = infoFor(options, song, total, files.size() > 1 ? song.source.getFileNameWithoutExtension() : juce::String());
+            song.file = pickFile(result.folder, options, info);
+            const auto encoding = encodingShare(options);
+            const auto report = [&, index = i](float x) { return progress(measuring + (1.0f - measuring) * ((float) index + x) / (float) found.size()); };
             auto stopped = false;
-            const auto error = writeSong(sources[source], song, [&](float x)
-                                         { return progress(measuring + (1.0f - measuring) * ((float) i + x) / (float) found.size()); }, stopped);
+            auto error = writeSong(sources[source], song, [&](float x) { return report(x * (1.0f - encoding)); }, stopped);
+            if (! stopped && error.isEmpty())
+                error = finishSong(song.file, options, info, [&](float x) { return report(1.0f - encoding + x * encoding); });
             if (stopped || error.isNotEmpty())
             {
                 // Made above, so it holds nothing but our own files.
@@ -282,7 +310,7 @@ namespace norm
     }
 
     SplitResult exportRecorded(Player& player, const AlbumPlan& album, const std::vector<float>& loudness, const Settings& settings,
-                               const juce::File& parent, const std::function<bool(float)>& progress)
+                               const FileOptions& options, const juce::File& parent, const std::function<bool(float)>& progress)
     {
         constexpr double runIn = 1.5;      // for the compressors to settle, as in the Player
         constexpr int blockSize = 4096;
@@ -335,7 +363,10 @@ namespace norm
         juce::AudioBuffer<float> block(channels, blockSize);
         for (auto& song : songs)
         {
-            song.file = result.folder.getChildFile("Track " + juce::String(song.number).paddedLeft('0', 2) + ".wav");
+            const auto info = infoFor(options, song, (int) album.tracks.size(), {});
+            const auto encoding = encodingShare(options);
+            const auto songSeconds = song.end - song.start;
+            song.file = pickFile(result.folder, options, info);
             const auto failed = "Could not write " + song.file.getFullPathName();
             auto stream = song.file.createOutputStream();
             if (stream == nullptr)
@@ -356,7 +387,7 @@ namespace norm
             const auto latency = chain.getLatency();
             for (auto at = from - (juce::int64) (runIn * rate); at < to + latency;)
             {
-                if (! progress((float) ((done + juce::jmax(0.0, (double) (at - from) / rate)) / total)))
+                if (! progress((float) ((done + (1.0 - encoding) * juce::jmax(0.0, (double) (at - from) / rate)) / total)))
                 {
                     writer = nullptr;
                     return fail("Stopped");
@@ -404,6 +435,10 @@ namespace norm
                 writer = nullptr;
                 return fail(failed);
             }
+            writer = nullptr;
+            if (const auto error = finishSong(song.file, options, info, [&](float x)
+                                              { return progress((float) ((done + songSeconds * (1.0 - encoding + x * encoding)) / total)); }); error.isNotEmpty())
+                return fail(error);
             TrackStats t;
             t.end = song.end - song.start;
             map.measure(t);

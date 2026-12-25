@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "Panels.h"
 #include "AdvancedPanel.h"
+#include "OwnAnalysisPanel.h"
 #include "SplitPanel.h"
 #include "Theme.h"
 
@@ -38,6 +39,12 @@ public:
     /** On: every pixel, with peaks, average and scales. Off: the bars of the logo. */
     juce::ToggleButton detailToggle { "Detail" };
 
+    /** Below 1 shows less of the album and more of its detail. The place at this time stays where it is. */
+    void zoom(double factor, double around);
+    void showAll();
+    juce::Range<double> getShown() const { return shown; }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
     juce::ToggleButton recordToggle { "Record" }, sameToggle { "Match volume" };
     juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" };
 
@@ -50,7 +57,12 @@ private:
     double timeAt(float x) const;
     float yOf(float db) const;
     float strengthOf(int track) const { return track == selected ? 1.0f : 0.5f; }
-    juce::Range<double> shown { 0.0, 60.0 };
+    void setZoom(juce::Range<double>);
+    void follow(double from, double to);
+    double middleOfZoom() const;
+    juce::Range<double> all { 0.0, 60.0 }, shown { 0.0, 60.0 };
+    bool isZoomed = false;
+    juce::TextButton outButton { "-" }, inButton { "+" }, allButton { "All" };
     PlayerState player;
     juce::Rectangle<int> infoArea;
     std::shared_ptr<const AlbumView> view;
@@ -118,9 +130,12 @@ public:
     void showDetail(int);
     void showAdvanced() { advanced.open(); }
     void showAiSettings() { aiSettings.open(); }
+    void showOwnAnalysis() { ownAnalysis.open(); }
     int getSelectedTrack() const { return selected; }
     void showSplit(const juce::StringArray& paths) { splitPanel.split(paths); }
     void showExport(const juce::File& folder) { splitPanel.exportTo(folder); }
+    SplitPanel& getSplitPanel() { return splitPanel; }
+    AlbumOverview& getOverview() { return overview; }
 
     bool isInterestedInFileDrag(const juce::StringArray& paths) override { return SplitPanel::canRead(paths); }
     void filesDropped(const juce::StringArray& paths, int, int) override { splitPanel.split(paths); }
@@ -153,7 +168,7 @@ private:
 
     ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" };
     juce::TextButton splitButton { "Export as split tracks" };
-    juce::TextButton clearButton { "Clear" }, copyButton { "Copy table" }, advancedButton { "Advanced" };
+    juce::TextButton clearButton { "Reset measurement" }, copyButton { "Copy all" }, advancedButton { "Advanced" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -178,6 +193,8 @@ private:
     juce::String shownAdvice;
     AiSettingsPanel aiSettings;
     SplitPanel splitPanel { processor };
+    OwnAnalysisPanel ownAnalysis { processor };
+    juce::TextButton ownAnalysisButton { "Run my own AI analysis" };
     AdvancedPanel advanced { processor.parameters };
     juce::Rectangle<int> logoArea, stepArea, modeArea, targetCard, soundCard, findCard, tableCard, statusArea, meterArea, adviceCard;
     float limiterDb = 0.0f, limiterPlannedDb = 0.0f;   // both 0 or below

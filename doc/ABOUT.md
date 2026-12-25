@@ -10,10 +10,10 @@ An audio plugin that makes the tracks of an album sit at a comparable loudness. 
 master bus, play the album once, and it finds each track, measures it and proposes one gain for
 it. Every track keeps its own dynamics.
 
+[Download](https://github.com/alienmind/loudnalyzer/releases/latest) |
 [Source on GitHub](https://github.com/alienmind/loudnalyzer)
 
-**Early version.** It builds and passes its automated tests, but it has not been released or tested
-in a DAW yet.
+Testing is limited to Windows for now.
 
 ## How it works
 

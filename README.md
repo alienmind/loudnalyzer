@@ -13,7 +13,7 @@ and you can compare original and corrected at the same volume.
 It is not a full mastering suite: there is no EQ, and it does not take part in the loudness war. Start
 from mixes you already like.
 
-Status: 0.1.0 beta. Tried in Ableton Live on Windows: measuring by playing and by export, recording, and comparing
+Status: 0.1.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
 
 ## Using it
@@ -31,14 +31,22 @@ original and corrected. The rest is only tested without a DAW.
    really came out.
 
 When you export, turn off Normalize in the DAW: it would change the levels again. Leave the fader of
-the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press Clear and
-listen again.
+the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press
+**Reset measurement** and listen again. It forgets everything measured and keeps your options.
 
 If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
 
 **Export as split tracks** writes one corrected WAV per track straight from the recorded sound, without
 the silence around it and without an export from the DAW. It needs **Record**: switch it on, then play or
 export the album once in 1 Listen. The files are 24 bit, at the rate of the project, in a new folder.
+
+- **File names** follow a pattern: pick a common one, or write your own with `%n` track number, `%N` number of tracks,
+  `%t` title, `%a` artist, `%b` album, `%Y` year and `%f` name of the dropped file. Any other text stays, so a prefix just goes in
+  front. What is empty is left out. Your last choice is remembered.
+- **Titles**: paste your track list, one title per line. Artist, album, year and titles are saved with the project.
+- **MP3** (320 kbps), **FLAC** and **AIFF** can be written next to the WAV. MP3 changes peaks a little, so keep the ceiling at
+  -1 dB or lower.
+- **Artwork**: a JPG, PNG or GIF. It goes into every file as the front cover, together with the texts.
 
 You can also drop a finished export on the window (WAV, AIFF or FLAC) to have it cut:
 
@@ -47,10 +55,11 @@ You can also drop a finished export on the window (WAV, AIFF or FLAC) to have it
 - Several files, from an export with one file per DAW track: each keeps only its song, numbered by its
   place on the timeline.
 
-Here the sound is copied sample for sample into a new folder next to the export, at the same rate and bit
-depth. Nothing is overwritten. The panel shows the loudness and true peak of every song.
+Names, texts and formats work the same here. The sound is copied sample for sample into a new folder next to the export,
+at the same rate and bit depth. Nothing is overwritten. The panel shows the loudness and true peak of every song.
 
-Copy table puts everything on the clipboard for a spreadsheet, for doing the changes by hand.
+**Copy all** puts everything on the clipboard: the table, all recommendations of every track, and what the AI engineer says
+about the whole album. It pastes into a spreadsheet.
 
 | Control | What it does |
 |---|---|
@@ -83,6 +92,9 @@ Max compression and the ceiling hold whatever is set here.
 | Limiter release | 100 ms | How soon the limiter lets go after a peak |
 | Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
 
+Your options are remembered: a new Loudnalyzer starts with the ones you last chose, always in 1 Listen and with
+Record off. A saved project keeps its own.
+
 **Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
 and turns to Custom when you change either number.
 
@@ -114,7 +126,7 @@ there is no player: that mode never changes the sound.
   loud, and hear only what the compression does to the tone. The export does not change.
 - As soon as the DAW plays or exports, the player is silent. It can never end up in your export.
 - Record is off by default. It takes about 1 GB per hour, in a temporary file on your computer, which is
-  deleted when you switch it off, press Clear or close the project. Silence takes no room.
+  deleted when you switch it off, press Reset measurement or close the project. Silence takes no room.
 
 ## Recommendations
 
@@ -131,7 +143,8 @@ was not played from start to end says so.
 
 - **Album**: all songs, sized to fit. If playback runs on in silence, the graph stays on the songs.
   **Detail** draws every pixel with scales: the loudest moments (light), the average (solid) and where
-  the gain puts the loudest (amber line). Both show the same measurements.
+  the gain puts the loudest (amber line). Both show the same measurements. Zoom with the mouse wheel or with
+  **-** and **+**, move sideways with Shift and the wheel, and go back with **All**.
 - **Levels and stereo field**, live: peak and RMS of left and right, a polar plot of the stereo
   image, correlation and balance. The table has correlation, width and balance of each track.
 - **Spectrum**: the selected track against the album, and what plays now. The dashed line is how the ear hears
@@ -151,6 +164,10 @@ that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local serve
 - The answers are saved with the project. They are advice: the AI changes nothing.
 
 The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
+
+**Run my own AI analysis** does the same by hand, with any AI and without a key. It copies or saves one text with the
+prompt, how to answer and the measurements as JSON. Give it to the AI, with your songs if it can listen, and paste
+the answer back. The plugin sends nothing.
 
 ## What comes next
 
@@ -243,5 +260,6 @@ How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TOD
 
 ## License
 
-[MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
+[MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). MP3 files are written with
+[LAME](https://lame.sourceforge.io) 3.100, unchanged, under the LGPL. JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
 obligations. The Windows 7 version uses JUCE 7 under GPLv3, so its binaries are under GPLv3.

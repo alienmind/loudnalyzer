@@ -55,7 +55,7 @@ AlbumOverview::AlbumOverview()
     recordToggle.setTooltip("Keeps a copy of the sound while you Listen. With it, 2 Correct the sound can play original against corrected,\n"
                             "and Export as split tracks can write the files.\n"
                             "About 1 GB per hour, in a temporary file on this computer. It is deleted when you switch this off,\n"
-                            "press Clear, or close the project.");
+                            "press Reset measurement, or close the project.");
     addAndMakeVisible(recordToggle);
     playButton.setTooltip("Plays the selected song here, while the DAW is stopped. Click the graph to play from any place.");
     originalButton.setTooltip("The sound as it came in.");
@@ -63,6 +63,72 @@ AlbumOverview::AlbumOverview()
     sameToggle.setTooltip("Off: you hear the real difference, volume included.\nOn: both play equally loud, so you hear only what the compression does to the tone.\nThe export does not change.");
     for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &sameToggle })
         addChildComponent(b);
+
+    inButton.setTooltip("Zooms in. The mouse wheel does it too, at the mouse. Shift and the wheel move sideways.");
+    outButton.setTooltip("Zooms out.");
+    allButton.setTooltip("Shows the whole album again.");
+    inButton.onClick = [this] { zoom(0.5, middleOfZoom()); };
+    outButton.onClick = [this] { zoom(2.0, middleOfZoom()); };
+    allButton.onClick = [this] { showAll(); };
+    for (auto* b : { &outButton, &inButton, &allButton })
+        addAndMakeVisible(b);
+    setZoom({});
+}
+
+//==============================================================================
+/** An empty range is the whole album. */
+void AlbumOverview::setZoom(juce::Range<double> range)
+{
+    constexpr double shortest = 5.0;
+    isZoomed = ! range.isEmpty() && range.getLength() < all.getLength() * 0.999;
+    shown = isZoomed ? all.constrainRange(range.withLength(juce::jmax(shortest, range.getLength()))) : all;
+    outButton.setEnabled(isZoomed);
+    allButton.setEnabled(isZoomed);
+    inButton.setEnabled(shown.getLength() > shortest * 1.001);
+    repaint();
+}
+
+void AlbumOverview::showAll() { setZoom({}); }
+
+void AlbumOverview::zoom(double factor, double around)
+{
+    const auto length = juce::jlimit(5.0, all.getLength(), shown.getLength() * factor);
+    const auto place = (around - shown.getStart()) / shown.getLength();
+    setZoom(juce::Range<double>::withStartAndLength(around - place * length, length));
+}
+
+/** The buttons zoom at what plays, else at the selected song, else in the middle. */
+double AlbumOverview::middleOfZoom() const
+{
+    const auto playing = player.playing ? player.seconds : seconds;
+    if (shown.contains(playing) && playing > all.getStart())
+        return playing;
+    if (view != nullptr && juce::isPositiveAndBelow(selected, (int) view->album.tracks.size()))
+    {
+        const auto& t = view->album.tracks[(size_t) selected].stats;
+        if (const auto visible = shown.getIntersectionWith({ t.start, t.end }); ! visible.isEmpty())
+            return visible.getStart() + visible.getLength() * 0.5;
+    }
+    return shown.getStart() + shown.getLength() * 0.5;
+}
+
+void AlbumOverview::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (view == nullptr || view->album.tracks.empty())
+        return;
+    const auto sideways = e.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY);
+    const auto delta = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? -wheel.deltaX : wheel.deltaY * (wheel.isReversed ? -1.0f : 1.0f);
+    if (! sideways)
+        zoom(std::pow(2.0, -2.0 * delta), juce::jlimit(shown.getStart(), shown.getEnd(), timeAt(e.position.x)));
+    else if (isZoomed)
+        setZoom(shown - delta * 0.5 * shown.getLength());
+}
+
+/** Turns the page when what plays runs out of the picture, but not when the user looks at another place. */
+void AlbumOverview::follow(double from, double to)
+{
+    if (isZoomed && to > from && shown.contains(from) && ! shown.contains(to) && all.contains(to))
+        setZoom(shown.movedToStartAt(to - shown.getLength() * 0.05));
 }
 
 void AlbumOverview::resized()
@@ -71,6 +137,12 @@ void AlbumOverview::resized()
     detailToggle.setBounds(row.removeFromRight(78).reduced(0, 3));
     row.removeFromRight(8);
     recordToggle.setBounds(row.removeFromRight(84).reduced(0, 3));
+    row.removeFromRight(12);
+    allButton.setBounds(row.removeFromRight(38).reduced(0, 2));
+    row.removeFromRight(4);
+    inButton.setBounds(row.removeFromRight(26).reduced(0, 2));
+    row.removeFromRight(4);
+    outButton.setBounds(row.removeFromRight(26).reduced(0, 2));
     row.removeFromLeft(64);
     playButton.setBounds(row.removeFromLeft(58));
     row.removeFromLeft(10);
@@ -86,6 +158,8 @@ void AlbumOverview::setPlayer(const PlayerState& state)
 {
     if (state == player)
         return;
+    if (player.playing && state.playing)
+        follow(player.seconds, state.seconds);
     player = state;
     recordToggle.setToggleState(player.recording, juce::dontSendNotification);
     for (juce::Button* b : std::initializer_list<juce::Button*> { &playButton, &originalButton, &correctedButton, &sameToggle })
@@ -111,7 +185,9 @@ void AlbumOverview::update(std::shared_ptr<const AlbumView> v, double playSecond
     if (v == view && playSeconds == seconds && target == targetLufs && selectedTrack == selected)
         return;
     view = std::move(v);
-    shown = songRange(*view);
+    all = songRange(*view);
+    setZoom(isZoomed ? shown : juce::Range<double>());
+    follow(seconds, playSeconds);
     seconds = playSeconds;
     targetLufs = target;
     selected = selectedTrack;
@@ -187,7 +263,7 @@ void AlbumOverview::paintDetail(juce::Graphics& g, juce::Rectangle<float> area) 
         g.setColour(dim);
         g.drawText(juce::String(db), juce::Rectangle<float>(area.getX() - 30.0f, y - 7.0f, 25.0f, 14.0f), juce::Justification::centredRight, false);
     }
-    for (const auto every : { 10, 30, 60, 120, 300, 600, 1200, 1800, 3600 })
+    for (const auto every : { 1, 2, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600 })
     {
         if (every / shown.getLength() * area.getWidth() < 60.0)
             continue;
@@ -283,9 +359,11 @@ void AlbumOverview::paint(juce::Graphics& g)
     for (size_t i = 0; i < tracks.size(); ++i)
     {
         const auto& t = tracks[i];
+        if (t.stats.end <= shown.getStart() || t.stats.start >= shown.getEnd())
+            continue;
         const auto isSelected = (int) i == selected;
-        const auto left = xOf(t.stats.start);
-        const juce::Rectangle<float> r(left, area.getY(), juce::jmax(8.0f, xOf(t.stats.end) - left), area.getHeight() + 2.0f);
+        const auto left = juce::jmax(area.getX(), xOf(t.stats.start));
+        const juce::Rectangle<float> r(left, area.getY(), juce::jmax(8.0f, juce::jmin(area.getRight(), xOf(t.stats.end)) - left), area.getHeight() + 2.0f);
         if (isSelected)
             drawBrackets(g, r.expanded(5.0f, 0.0f), text);
         const auto name = juce::String((int) i + 1);
@@ -301,6 +379,16 @@ void AlbumOverview::paint(juce::Graphics& g)
         g.setColour(amber.withAlpha(isSelected ? 1.0f : 0.7f));
         if (label.getWidth() > 34.0f)
             g.drawText(signedNumber(t.gainDb) + (label.getWidth() > 56.0f ? " dB" : ""), label, juce::Justification::centredLeft, false);
+    }
+
+    if (isZoomed)   // which part of the album this is
+    {
+        const auto place = [&](double t) { return area.getX() + (float) ((t - all.getStart()) / all.getLength()) * area.getWidth(); };
+        const auto y3 = bounds.getBottom() - 5.0f;
+        g.setColour(lineColour);
+        g.fillRoundedRectangle(area.getX(), y3, area.getWidth(), 3.0f, 1.5f);
+        g.setColour(dim);
+        g.fillRoundedRectangle(place(shown.getStart()), y3, juce::jmax(6.0f, place(shown.getEnd()) - place(shown.getStart())), 3.0f, 1.5f);
     }
 
     if (player.playing && shown.contains(player.seconds))
@@ -342,14 +430,15 @@ void SpectrumPanel::update(std::shared_ptr<const AlbumView> v, int selectedTrack
 {
     std::array<float, numBands> newReduction {};
     for (int b = 0; b < numBands; ++b)
-        newReduction[(size_t) b] = p.chain.getBandReduction(b);
-    const auto shortTerm = p.live.shortTerm.load();
-    const auto hears = p.live.playing && shortTerm > -60.0f;
+        newReduction[(size_t) b] = p.getBandReduction(b);
+    // The first three seconds have no short term level yet.
+    const auto shortTerm = p.live.shortTerm.load(), loudness = shortTerm > silenceDb ? shortTerm : p.live.momentary.load();
+    const auto hears = p.isHeard() && loudness > -60.0f;
     if (v == view && selectedTrack == selected && isMultiband == multiband && newReduction == reduction && ! hears && ! hearsSomething)
         return;
     hearsSomething = hears;
     for (size_t b = 0; b < numThirds; ++b)
-        now[b] += 0.4f * (juce::jmax(-80.0f, powerToDb(p.live.thirds[b]) - shortTerm) - now[b]);
+        now[b] += 0.4f * (juce::jmax(-80.0f, powerToDb(p.live.thirds[b]) - loudness) - now[b]);
     view = std::move(v);
     selected = selectedTrack;
     multiband = isMultiband;
@@ -589,8 +678,10 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
                            "Your clips and faders stay as they are. Playing it all fills in the Result columns.");
     splitButton.setTooltip("Writes one corrected WAV per track, from the recorded sound. No export from the DAW is needed.\n"
                            "To use it, switch on Record and play or export the album once in 1 Listen.");
-    clearButton.setTooltip("Forget everything measured, the trims and the joins.");
-    copyButton.setTooltip("Copy the table as text, ready to paste into a spreadsheet.");
+    clearButton.setTooltip("Forgets the old measurement and starts again: everything measured, the trims, the joins and the recording.\n"
+                           "Your options stay as they are.");
+    copyButton.setTooltip("Copies everything as text: the table, all recommendations of every track, and what the AI engineer says about the\n"
+                          "whole album. Ready to paste into a spreadsheet or a message.");
     measureButton.onClick = [this] { setMode(0); };
     applyButton.onClick = [this] { setMode(1); };
     clearButton.onClick = [this] { processor.clearAlbum(); };
@@ -720,6 +811,10 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     aiSettingsButton.onClick = [this] { aiSettings.open(); };
     addAndMakeVisible(askButton);
     addAndMakeVisible(aiSettingsButton);
+    ownAnalysisButton.setTooltip("Writes the prompt and the measurements into a text for any AI, and reads its answer back in. The plugin sends nothing.");
+    ownAnalysisButton.onClick = [this] { ownAnalysis.open(); };
+    addAndMakeVisible(ownAnalysisButton);
+    addChildComponent(ownAnalysis);
     adviceText.setMultiLine(true);
     adviceText.setReadOnly(true);
     adviceText.setCaretVisible(false);
@@ -777,11 +872,11 @@ void LoudnalyzerEditor::refresh()
 
     followListening();
 
-    const auto reduction = processor.chain.takeLimiterReduction();
+    const auto reduction = processor.takeLimiterReduction();
     if (reduction < limiterDb || ++limiterHold > 30)
     {
         limiterDb = reduction;
-        const auto playing = view->album.plan.trackAt(processor.live.seconds);
+        const auto playing = view->album.plan.trackAt(processor.getLiveSeconds());
         limiterPlannedDb = playing >= 0 ? -view->album.tracks[(size_t) playing].peakDb : 0.0f;
         limiterHold = 0;
     }
@@ -794,8 +889,8 @@ void LoudnalyzerEditor::refresh()
     updatePlayer();
     overview.update(view, processor.live.seconds, view->album.usedTarget, selected);
     spectrum.update(view, selected, multibandToggle.getToggleState(), processor);
-    spectrogram.update(view, selected, processor.live.seconds);
-    history.update(view, selected, processor.live.seconds);
+    spectrogram.update(view, selected, processor.getLiveSeconds());
+    history.update(view, selected, processor.getLiveSeconds());
     stereo.update(processor.scope, processor.live.correlation);
     showAdvice();
     repaint(meterArea);
@@ -995,9 +1090,9 @@ void LoudnalyzerEditor::paint(juce::Graphics& g)
         { "Limiter dB", fixed(limiterDb, 1), limiterDb < limiterPlannedDb - 1.0f ? red : limiterDb < limiterPlannedDb - 0.05f ? amber : text },
     };
     if (glueToggle.getToggleState())
-        cells.push_back({ "Glue dB", fixed(processor.chain.getGlueReduction(), 1), text });
+        cells.push_back({ "Glue dB", fixed(processor.getGlueReduction(), 1), text });
     if (upwardToggle.getToggleState())
-        cells.push_back({ "Upward dB", fixed(processor.chain.getLift(), 1), text });
+        cells.push_back({ "Upward dB", fixed(processor.getLift(), 1), text });
     auto area = meterArea.reduced(12, 6).withTrimmedTop(22);
     const auto height = area.getHeight() / (int) cells.size();
     for (size_t i = 0; i < cells.size(); ++i)
@@ -1082,7 +1177,7 @@ void LoudnalyzerEditor::resized()
 
     tableCard = area;
     auto header = area.removeFromTop(36).reduced(12, 6);
-    clearButton.setBounds(header.removeFromRight(64));
+    clearButton.setBounds(header.removeFromRight(142));
     header.removeFromRight(6);
     copyButton.setBounds(header.removeFromRight(94));
     statusArea = header.withTrimmedLeft(62).withTrimmedRight(8);
@@ -1105,9 +1200,16 @@ void LoudnalyzerEditor::resized()
     askButton.setBounds(buttons.removeFromLeft(124));
     buttons.removeFromLeft(6);
     aiSettingsButton.setBounds(buttons.removeFromLeft(90));
+    if (constexpr int width = 176; buttons.getWidth() >= width + 6)
+        ownAnalysisButton.setBounds(buttons.withTrimmedLeft(6).withWidth(width));
+    else
+    {
+        advice.removeFromTop(6);
+        ownAnalysisButton.setBounds(advice.removeFromTop(26).withWidth(width));
+    }
     advice.removeFromTop(6);
     adviceText.setBounds(advice);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &aiSettings, &splitPanel, &advanced })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &aiSettings, &ownAnalysis, &splitPanel, &advanced })
         c->setBounds(getLocalBounds());
 }
 

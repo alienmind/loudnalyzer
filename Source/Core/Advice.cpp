@@ -135,6 +135,9 @@ namespace norm
         }
 
         /** Which frequencies cancel in mono, and where in the song. False when none do or it is not known. */
+        /** 0 is only wide: mono loses 3 dB of it, as of any two sounds that have nothing to do with each other. Here it loses 1.5 dB more. */
+        constexpr float cancelling = -0.3f;
+
         bool adviseMono(Proposal& p, const std::array<float, numBands - 1>& crossovers)
         {
             const auto& t = p.stats;
@@ -179,7 +182,7 @@ namespace norm
                     if (power[n] < average * 0.06)   // 12 dB under its own average
                         continue;
                     const auto c = cross[n] / power[n];
-                    seconds += c < -0.2 ? 1 : 0;
+                    seconds += c < cancelling ? 1 : 0;
                     if (c < lowest)
                     {
                         lowest = c;
@@ -187,14 +190,14 @@ namespace norm
                     }
                 }
                 const auto name = juce::String(bandName((int) b));
-                const auto allThrough = p.correlation[b] < -0.05f;
+                const auto allThrough = p.correlation[b] < cancelling;
                 if (allThrough || (seconds >= 3 && seconds * 10 >= (int) power.size()))
                 {
                     found = true;
                     const auto place = hz > 0.0 ? hertz(hz) : hertz(b == 0 ? 60.0 : from);
                     p.advice.push_back({ allThrough ? Priority::high : Priority::medium, {},
                                          "Fix the phase of what plays around " + place + ": flip one side, change its delay, or use one side of that sound on both",
-                                         "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.2 for "
+                                         "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.3 for "
                                              + juce::String(seconds) + " s, lowest " + juce::String(lowest, 2) + " at " + formatTime(t.peakBySecond[worst].time - t.start)
                                              + ". On a mono speaker this gets quieter or disappears, and narrowing it does not bring it back. Usual causes: wideners, chorus, doubled or delayed takes." });
                 }
@@ -210,7 +213,7 @@ namespace norm
         void adviseStereoAndDynamics(AlbumPlan& album, Proposal& p, const Settings& s, float medianRange, bool compare, bool playing)
         {
             const auto& t = p.stats;
-            if (! adviseMono(p, album.plan.crossovers) && t.correlation < -0.05f)
+            if (! adviseMono(p, album.plan.crossovers) && t.correlation < cancelling)
                 p.advice.push_back({ Priority::high, {}, "Check the track in mono and fix the phase of what disappears, the bass first",
                                      "Correlation is " + juce::String(t.correlation, 2) + ": left and right cancel each other on mono speakers." });
             if (std::abs(t.balanceDb) > 1.5f)

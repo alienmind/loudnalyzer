@@ -23,7 +23,7 @@ album and gives each track one gain. Read `doc/ARCHITECTURE.md` first. Sibling p
 ## Checks
 
 Build `LoudnalyzerTests` and run it before saying something works. Sections can run at the same
-time: `meters album mono dsp upward peaks stereo follow editing split player tracks
+time: `meters album mono dsp upward peaks options stereo follow editing split player tracks files
 advanced advice ai`. A host's behaviour is only proven in that host:
 say what was seen and where.
 

@@ -71,15 +71,99 @@ LoudnalyzerProcessor::LoudnalyzerProcessor()
       parameters(*this, nullptr, "Loudnalyzer", createLayout())
 {
     mode = parameters.getRawParameterValue(modeId);
+    loadOptions();
+    touched = std::vector<std::atomic<bool>>((size_t) getParameters().size());
+    for (auto* p : getParameters())
+        p->addListener(this);
     startThread(juce::Thread::Priority::low);
 }
 
 LoudnalyzerProcessor::~LoudnalyzerProcessor()
 {
+    for (auto* p : getParameters())
+        p->removeListener(this);
+    if (isUpdatePending())
+        saveOptions();
+    cancelPendingUpdate();
     engineer.stop();
     // No time limit: JUCE kills a thread that is late, and one killed while it holds a lock of Windows freezes the whole
     // DAW. On a busy computer this thread can be late, its priority is low. run() always ends.
     stopThread(-1);
+}
+
+juce::File& LoudnalyzerProcessor::optionsFile()
+{
+    static auto file = ai::AccountStore::defaultFile().getSiblingFile("options.json");
+    return file;
+}
+
+void LoudnalyzerProcessor::loadOptions()
+{
+    const auto json = juce::JSON::parse(optionsFile());
+    if (! json.isObject())
+        return;
+    for (auto* p : getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(p); r != nullptr && r->paramID != modeId && json.hasProperty(r->paramID))
+            if (const auto value = (float) json[juce::Identifier(r->paramID)]; std::isfinite(value))
+                r->setValueNotifyingHost(r->convertTo0to1(value));
+    const auto id = json[profileProperty].toString();
+    for (int i = 0; i < numProfiles; ++i)
+        if (id == profiles[i].id)
+            chosenProfile = i;
+    if (json.hasProperty(detailProperty))
+        parameters.state.setProperty(detailProperty, (bool) json[detailProperty], nullptr);
+}
+
+juce::var LoudnalyzerProcessor::getOption(const juce::Identifier& id)
+{
+    return juce::JSON::parse(optionsFile())[id];
+}
+
+void LoudnalyzerProcessor::setOption(const juce::Identifier& id, const juce::var& value)
+{
+    auto json = juce::JSON::parse(optionsFile());
+    if (! json.isObject())
+        json = juce::var(new juce::DynamicObject());
+    json.getDynamicObject()->setProperty(id, value);
+    if (optionsFile().getParentDirectory().createDirectory().wasOk())
+        optionsFile().replaceWithText(juce::JSON::toString(json));
+}
+
+/** Only what was touched here: the rest of an old project does not become the rule for new ones. */
+void LoudnalyzerProcessor::saveOptions()
+{
+    auto json = juce::JSON::parse(optionsFile());
+    if (! json.isObject())
+        json = juce::var(new juce::DynamicObject());
+    auto* options = json.getDynamicObject();
+    auto levels = false;
+    for (auto* p : getParameters())
+        if (touched[(size_t) p->getParameterIndex()].exchange(false))
+            if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(p); r != nullptr && r->paramID != modeId)
+            {
+                options->setProperty(r->paramID, r->convertFrom0to1(r->getValue()));
+                levels = levels || r->paramID == targetId || r->paramID == ceilingId;
+            }
+    if (levels)
+    {
+        // A profile is these two numbers, so they go together.
+        for (const auto* id : { targetId, ceilingId })
+            options->setProperty(id, parameters.getRawParameterValue(id)->load());
+        const auto profile = getProfile();
+        options->setProperty(profileProperty, profile >= 0 ? profiles[profile].id : "");
+    }
+    if (detailTouched.exchange(false))
+        options->setProperty(detailProperty, isDetailed());
+    if (optionsFile().getParentDirectory().createDirectory().wasOk())
+        optionsFile().replaceWithText(juce::JSON::toString(json));
+}
+
+void LoudnalyzerProcessor::parameterGestureChanged(int index, bool starting)
+{
+    if (starting || ! juce::isPositiveAndBelow(index, (int) touched.size()))
+        return;
+    touched[(size_t) index] = true;
+    triggerAsyncUpdate();
 }
 
 void LoudnalyzerProcessor::run()
@@ -116,6 +200,7 @@ Settings LoudnalyzerProcessor::readSettings() const
 void LoudnalyzerProcessor::prepareToPlay(double sampleRate, int)
 {
     analyser.prepare(sampleRate, getMainBusNumInputChannels());
+    playerAnalyser.prepare(sampleRate, getMainBusNumInputChannels());
     chain.prepare(sampleRate, getMainBusNumInputChannels());
     scope.prepare(sampleRate);
     player.prepare(sampleRate, getMainBusNumInputChannels());
@@ -177,6 +262,10 @@ void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypass
         player.cut();
     else
         player.render(buffer.getArrayOfWritePointers(), channels, samples);
+    if (const auto heard = player.getHeardSeconds(); heard >= 0.0)
+        playerAnalyser.push(buffer.getArrayOfReadPointers(), channels, samples, (juce::int64) std::llround(heard * rate) + 1 - samples, true);
+    else
+        playerAnalyser.interrupt();
     scope.push(buffer.getArrayOfReadPointers(), channels, samples);
 
     if (measuring && applying)
@@ -184,6 +273,34 @@ void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypass
 }
 
 //==============================================================================
+void LoudnalyzerProcessor::showLive(const Frame& f, bool ofPlayer)
+{
+    // Another source, or the player at another place: nothing of before belongs into the averages.
+    if (ofPlayer != recentOfPlayer || (ofPlayer && recentCount > 0 && f.index != recent[(size_t) ((recentCount - 1) % 30)].index + 1))
+    {
+        recentCount = 0;
+        live.momentary = live.shortTerm = silenceDb;
+    }
+    recentOfPlayer = ofPlayer;
+    recent[(size_t) (recentCount++ % 30)] = f;
+    const auto average = [this](int n)
+    {
+        double sum = 0.0;
+        for (int i = 1; i <= n; ++i)
+            sum += recent[(size_t) ((recentCount - i) % 30)].kPower;
+        return powerToLufs(sum / n);
+    };
+    if (recentCount >= 4)
+        live.momentary = average(4);
+    if (recentCount >= 30)
+        live.shortTerm = average(30);
+    live.peakDb = gainToDb(f.peak);
+    for (size_t b = 0; b < numThirds; ++b)
+        live.thirds[b] = f.thirds[b];
+    const auto scale = std::sqrt((double) f.ll * f.rr);
+    live.correlation = scale > 1.0e-12 ? (float) (f.lr / scale) : 0.0f;
+}
+
 void LoudnalyzerProcessor::update(bool force)
 {
     const juce::ScopedLock sl(albumLock);
@@ -199,25 +316,10 @@ void LoudnalyzerProcessor::update(bool force)
         }
         (f.ofOutput ? output : input).add(f);
         changed = true;
-
-        recent[(size_t) (recentCount++ % 30)] = f;
-        const auto average = [this](int n)
-        {
-            double sum = 0.0;
-            for (int i = 1; i <= n; ++i)
-                sum += recent[(size_t) ((recentCount - i) % 30)].kPower;
-            return powerToLufs(sum / n);
-        };
-        if (recentCount >= 4)
-            live.momentary = average(4);
-        if (recentCount >= 30)
-            live.shortTerm = average(30);
-        live.peakDb = gainToDb(f.peak);
-        for (size_t b = 0; b < numThirds; ++b)
-            live.thirds[b] = f.thirds[b];
-        const auto scale = std::sqrt((double) f.ll * f.rr);
-        live.correlation = scale > 1.0e-12 ? (float) (f.lr / scale) : 0.0f;
+        showLive(f, false);
     }
+    while (playerAnalyser.pop(f))
+        showLive(f, true);
 
     // New measurements arrive all the time while playing: planning twice a second is enough.
     // A changed setting must be heard at once.
@@ -273,7 +375,7 @@ void LoudnalyzerProcessor::clearAlbum()
 {
     const juce::ScopedLock sl(albumLock);
     Frame f;
-    while (analyser.pop(f)) {}
+    while (analyser.pop(f) || playerAnalyser.pop(f)) {}
     player.clear();
     input.clear();
     output.clear();
@@ -353,6 +455,37 @@ void LoudnalyzerProcessor::askEngineer()
     });
 }
 
+juce::String LoudnalyzerProcessor::getOwnRequest()
+{
+    const auto v = getView();
+    const juce::ScopedLock sl(albumLock);
+    requestedAlbum = describe(v->album);
+    return ai::makeOwnRequest(v->album, readSettings());
+}
+
+juce::String LoudnalyzerProcessor::useOwnAnswer(const juce::String& reply)
+{
+    const auto v = getView();
+    const auto numTracks = (int) v->album.tracks.size();
+    if (numTracks == 0)
+        return "Measure the album first";
+    if (asking)
+        return "Wait until Ask AI engineer is done";
+    if (reply.length() > 500000)
+        return "This is too long for an answer";
+    const juce::ScopedLock sl(albumLock);
+    if (! ai::parseNotes(reply, numTracks, notes))
+        return "No usable answer in this text. It must be the JSON with \"album\" and \"tracks\"";
+    notesReply = reply;
+    // Measured again since the request: then the window says that the notes are old.
+    const auto current = describe(v->album);
+    const auto tracksIn = [](const juce::String& album) { return juce::StringArray::fromTokens(album, ";", {}).size(); };
+    notesAlbum = tracksIn(requestedAlbum) == tracksIn(current) ? requestedAlbum : current;
+    aiError = {};
+    update(true);
+    return {};
+}
+
 void LoudnalyzerProcessor::stopAsking()
 {
     engineer.stop();
@@ -362,7 +495,14 @@ void LoudnalyzerProcessor::stopAsking()
 juce::String LoudnalyzerProcessor::getReport() const
 {
     const auto v = getView();
-    juce::String text = "Track\tStart\tEnd\tLUFS\tLRA\tTrue peak dBTP\tGain dB\tExpected LUFS\tResult LUFS\tResult dBTP\tRecommendations\n";
+    juce::String text = "Track\tStart\tEnd\tLUFS\tLRA\tTrue peak dBTP\tGain dB\tExpected LUFS\tResult LUFS\tResult dBTP\tAI engineer\tMeasured\n";
+    const auto listed = [](const std::vector<Advice>& list)
+    {
+        juce::StringArray items;
+        for (const auto& a : list)
+            items.add((a.where.isNotEmpty() ? a.where + " into the track: " : juce::String()) + a.action + " (" + a.why + ")");
+        return items.joinIntoString(" | ").replaceCharacters("\t\r\n", "   ");
+    };
     for (size_t i = 0; i < v->album.tracks.size(); ++i)
     {
         const auto& p = v->album.tracks[i];
@@ -375,13 +515,11 @@ juce::String LoudnalyzerProcessor::getReport() const
              << "\t" << juce::String(p.expectedLufs, 1)
              << "\t" << (played ? juce::String(r.lufs, 1) : juce::String())
              << "\t" << (played ? juce::String(r.truePeakDb, 1) : juce::String())
-             << "\t";
-        const auto fromAi = i < v->notes.tracks.size() && ! v->notes.tracks[i].empty();
-        juce::StringArray items;
-        for (const auto& a : fromAi ? v->notes.tracks[i] : p.advice)
-            items.add(a.action + " (" + a.why + ")");
-        text << items.joinIntoString(" | ").replaceCharacters("\t\n", "  ") << "\n";
+             << "\t" << (i < v->notes.tracks.size() ? listed(v->notes.tracks[i]) : juce::String())
+             << "\t" << listed(p.advice) << "\n";
     }
+    if (v->notes.album.isNotEmpty())
+        text << "\nWhole album, AI engineer" << (v->notesAreOld ? " (about an earlier measurement)" : "") << "\n" << v->notes.album.trim() << "\n";
     return text;
 }
 
@@ -407,9 +545,19 @@ int LoudnalyzerProcessor::getProfile() const
     return matchProfile(chosenProfile, parameters.getRawParameterValue(targetId)->load(), parameters.getRawParameterValue(ceilingId)->load());
 }
 
+void LoudnalyzerProcessor::setAlbumText(const juce::Identifier& id, const juce::String& value)
+{
+    if (getAlbumText(id) == value)
+        return;
+    parameters.state.setProperty(id, value, nullptr);
+    updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
+}
+
 void LoudnalyzerProcessor::setDetailed(bool on)
 {
     parameters.state.setProperty(detailProperty, on, nullptr);
+    detailTouched = true;
+    triggerAsyncUpdate();
     updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 }
 

@@ -128,15 +128,18 @@ namespace ai
                 const auto from = b == 0 ? 20.0 : (double) album.plan.crossovers[b - 1];
                 const auto to = b == norm::numBands - 1 ? 20000.0 : (double) album.plan.crossovers[b];
                 bands.add(object({ { "name", norm::bandName((int) b) }, { "fromHz", juce::roundToInt(from) }, { "toHz", juce::roundToInt(to) },
-                                   { "vsAlbum", number(p.againstAlbumDb[b]) }, { "compression", number(p.reductionDb[b]) },
+                                   { "vsAlbum", number(p.againstAlbumDb[b]) }, { "level", number(p.bandDb[b]) }, { "compression", number(p.reductionDb[b]) },
                                    { "correlation", t.crossKnown ? number(p.correlation[b], 2) : var() } }));
             }
 
             auto* spectrum = new juce::DynamicObject();
-            const var spectrumHolder(spectrum);
+            auto* levels = new juce::DynamicObject();
+            const var spectrumHolder(spectrum), levelHolder(levels);
             for (int b = 0; b < norm::numThirds; ++b)
                 spectrum->setProperty(juce::String(juce::roundToInt(norm::thirdCentre(b))),
                                       number(norm::powerToDb(t.spectrum[(size_t) b]) - t.lufs - album.spectrumDb[(size_t) b]));
+            for (int b = 0; b < norm::numThirds; ++b)
+                levels->setProperty(juce::String(juce::roundToInt(norm::thirdCentre(b))), number(norm::powerToDb(t.spectrum[(size_t) b]) - t.lufs));
 
             auto loudest = t.peakBySecond;
             std::sort(loudest.begin(), loudest.end(), [](const auto& a, const auto& b) { return a.db > b.db; });
@@ -148,18 +151,25 @@ namespace ai
             for (const auto& a : p.advice)
                 findings.add(a.action + ". " + a.why);
 
-            tracks.add(object({ { "track", (int) i + 1 }, { "length", norm::formatTime(t.end - t.start) },
+            tracks.add(object({ { "track", (int) i + 1 }, { "start", norm::formatTime(t.start) }, { "length", norm::formatTime(t.end - t.start) },
                                 { "lufs", number(t.lufs) }, { "lra", number(t.range) }, { "shortTermMax", number(t.shortTermMax) },
                                 { "truePeak", number(t.truePeakDb) }, { "peakToLoudness", number(t.truePeakDb - t.lufs) },
                                 { "gain", number(p.gainDb) }, { "limitedByPeak", p.limitedByPeak }, { "peakControl", number(p.peakDb) }, { "upwardCompression", number(p.liftedDb) }, { "expectedLufs", number(p.expectedLufs) },
                                 { "correlation", number(t.correlation, 2) }, { "balance", number(t.balanceDb) }, { "sideVsMid", number(t.widthDb) },
-                                { "bands", bands }, { "spectrumVsAlbum", spectrumHolder }, { "loudestPeaks", peaks }, { "findings", findings } }));
+                                { "bands", bands }, { "spectrumVsAlbum", spectrumHolder }, { "spectrumLevel", levelHolder }, { "loudestPeaks", peaks }, { "findings", findings } }));
         }
 
         const auto facts = object({ { "target", object({ { "lufs", number(settings.targetLufs) }, { "ceiling", number(settings.ceilingDb) } }) },
                                     { "album", object({ { "tracks", (int) album.tracks.size() }, { "reachableLufs", number(album.commonLufs) } }) },
                                     { "tracks", tracks } });
         return juce::JSON::toString(facts, juce::JSON::FormatOptions().withSpacing(juce::JSON::Spacing::none).withMaxDecimalPlaces(2));
+    }
+
+    juce::String makeOwnRequest(const norm::AlbumPlan& album, const norm::Settings& settings)
+    {
+        const auto facts = juce::JSON::parse(makeFacts(album, settings));
+        return juce::String::fromUTF8(PromptData::own_analysis_md, PromptData::own_analysis_mdSize) + systemPrompt().trimEnd()
+             + "\n\n# The facts\n\n```json\n" + juce::JSON::toString(facts, juce::JSON::FormatOptions().withMaxDecimalPlaces(2)) + "\n```\n";
     }
 
     bool parseNotes(const juce::String& reply, int numTracks, Notes& notes)

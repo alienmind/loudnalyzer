@@ -1,0 +1,65 @@
+{
+  "title": "Loudnalyzer promo",
+  "language": "en",
+  "note": "`voice` is the caption. `say`, where it is there, is what the voice gets: the same sentences with stage directions in brackets.",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "voice": "Your album is mixed. But every song comes out at a different level.",
+      "overlay": "hook"
+    },
+    {
+      "id": "02-what",
+      "voice": "Loudnalyzer is a DAW plugin for that last touch. It evens out the loudness of a whole album.",
+      "overlay": "title"
+    },
+    {
+      "id": "03-listen",
+      "voice": "Put it last on your master, and play the album once.",
+      "overlay": "listen"
+    },
+    {
+      "id": "04-correct",
+      "voice": "Then each song gets one gain, changed only between songs.",
+      "overlay": "corrected"
+    },
+    {
+      "id": "05-original",
+      "voice": "Here's the original.",
+      "sound": "original",
+      "overlay": "compare"
+    },
+    {
+      "id": "06-corrected",
+      "voice": "And here it is, corrected.",
+      "sound": "corrected",
+      "overlay": "compare"
+    },
+    {
+      "id": "07-polish",
+      "voice": "It can polish a little, too. And it tells you what's better fixed in the mix.",
+      "overlay": "polish"
+    },
+    {
+      "id": "08-files",
+      "voice": "Then it writes your songs: WAV, FLAC or MP3, named and tagged.",
+      "overlay": "files"
+    },
+    {
+      "id": "09-honest",
+      "voice": "It won't master your album for you. It just makes the songs sit together.",
+      "overlay": "corrected"
+    },
+    {
+      "id": "10-windows7",
+      "voice": "It also has a Windows 7 version. For those refusing to upgrade ;-)",
+      "say": "[deadpan] It also has a Windows 7 version. [sighs] [sarcastic] For those... refusing to upgrade. [chuckles]",
+      "overlay": "windows7"
+    },
+    {
+      "id": "11-end",
+      "voice": "Loudnalyzer. Free and open source, at alienmind dot e u.",
+      "overlay": "end"
+    }
+  ]
+}

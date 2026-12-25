@@ -73,11 +73,19 @@ so the compressors have settled. Both streams go to the audio thread side by sid
 `process` calls `render` only in Correct, with the host stopped, not bypassed and not offline; otherwise `cut`.
 Closing deletes the file; what a crash leaves is deleted after two days.
 
+While it plays, a second `Analyser` measures what it plays, only for the live meters: its frames never reach the album.
+The player's blocks carry what the correcting Chain did (bands, glue, lift, limiter), so the meters show it when it is heard.
+
 ## Export as split tracks
 
 `exportRecorded` reads the recording through `Player::readSecond` and runs each song through a new Chain from
 1.5 s before its start, so the file is what an export would give. Only songs recorded from start to end. When
 the recording changes meanwhile (`getChanges`) it stops and removes its folder.
+
+`Core/SongFiles` names the files, and after each WAV writes the other formats from it: FLAC and AIFF with JUCE, MP3 with
+LAME, which CMake fetches and builds into the plugin (`third_party/lame/config.h` is our build setting for it). Tags and
+artwork: ID3 2.3 in MP3, and as a chunk at the end of WAV and AIFF; Vorbis comments and a picture block in FLAC, put in
+after JUCE has written it. Texts and artwork path are in the project state, pattern and formats in `options.json`.
 
 A file dropped on the window takes another way:
 
@@ -96,12 +104,16 @@ that measurements came in during the last second, because some hosts just stop c
 `Core/Advice.cpp` holds the rules. `Ai/Engineer` sends the same facts to an OpenAI compatible
 `/chat/completions`, with `prompts/mastering_engineer.md` as the system prompt. It lists the
 models with the key, asks for JSON, and drops what is malformed. The user sees only the
-HTTP status of an error. No redirects are followed. https only, except this computer.
+HTTP status of an error. By hand it goes through `getOwnRequest` and `useOwnAnswer`: the same prompt and facts with
+`prompts/own_analysis.md` in front, and the answer through the same check. No redirects are followed. https only, except this computer.
 
 The account is in `AlienMind/Loudnalyzer/ai.json` under `%APPDATA%` on Windows, with the key encrypted
 by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not encrypted.
 
 ## State
+
+What the user last chose by hand is also in `options.json`, next to `ai.json`, for the next new plugin: only the
+parameters touched, never the mode or Record. A project that loads overrules all of it.
 
 Parameters, joins, trims, the AI's answer, and the frames zipped (spectrum once a second, all in
 1/100 dB). 9 KB for the 70 s test album.

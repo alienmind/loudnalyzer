@@ -16,10 +16,7 @@ sibling repo `../www.alienmind.eu`.
 - The site deploys on a push to its `main` and every night at 03:30 UTC. After the first time, a
   change to `doc/ABOUT.md` on `main` here goes live by itself the next night.
 
-## After the first release
-
-In the site, add `websiteUrl="https://github.com/alienmind/loudnalyzer/releases/latest"` to the card
-in `src/App.tsx`. Here, remove "Early version" from `doc/ABOUT.md` once it is true.
+The card and the page link to `releases/latest`, so a new release needs no change in the site.
 
 Never rename or delete this repo while the site lists it: the site's fetch step fails and nothing
 deploys, for any project.

@@ -8,7 +8,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Loudnalyzer VERSION 0.1.0 LANGUAGES CXX)
+project(Loudnalyzer VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +33,26 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
+
+# Writes the MP3 files. LGPL. It brings no CMake files, so its library is built here.
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(
+    lame
+    URL https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz
+        https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+    URL_HASH SHA256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
+)
+FetchContent_MakeAvailable(lame)
+file(GLOB LAME_SOURCES ${lame_SOURCE_DIR}/libmp3lame/*.c)
+add_library(LoudnalyzerLame STATIC ${LAME_SOURCES} ${lame_SOURCE_DIR}/libmp3lame/vector/xmm_quantize_sub.c)
+target_compile_definitions(LoudnalyzerLame PRIVATE HAVE_CONFIG_H)
+target_include_directories(LoudnalyzerLame
+    PRIVATE third_party/lame ${lame_SOURCE_DIR}/libmp3lame
+    PUBLIC ${lame_SOURCE_DIR}/include)
+set_target_properties(LoudnalyzerLame PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+target_compile_options(LoudnalyzerLame PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 
 # Off by default: the plugin stays in the build tree until someone installs it on purpose.
 option(LOUDNALYZER_COPY_AFTER_BUILD "Install plugins to the system after building" OFF)
@@ -75,6 +95,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/Core/Advice.cpp
     Source/Core/Chain.cpp
     Source/Core/Splitter.cpp
+    Source/Core/SongFiles.cpp
     Source/Core/Player.cpp
     Source/Ai/Engineer.cpp
     Source/PluginProcessor.cpp
@@ -83,12 +104,13 @@ target_sources(Loudnalyzer PRIVATE
     Source/Panels.cpp
     Source/SplitPanel.cpp
     Source/AdvancedPanel.cpp
+    Source/OwnAnalysisPanel.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 
 # The mastering engineer prompt is a text file so it can be edited without touching code.
 juce_add_binary_data(LoudnalyzerPrompt HEADER_NAME PromptData.h NAMESPACE PromptData
-    SOURCES prompts/mastering_engineer.md)
+    SOURCES prompts/mastering_engineer.md prompts/own_analysis.md)
 
 # Fonts and logo, as delivered by the designer.
 juce_add_binary_data(LoudnalyzerLook HEADER_NAME LookData.h NAMESPACE LookData SOURCES
@@ -114,6 +136,7 @@ target_link_libraries(Loudnalyzer
     PRIVATE
         LoudnalyzerPrompt
         LoudnalyzerLook
+        LoudnalyzerLame
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

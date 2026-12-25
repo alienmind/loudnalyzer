@@ -203,7 +203,7 @@ jobs:
           cat > notes.md <<EOF
           Loudnalyzer $VERSION for Windows 10 or later, and Windows 7 and 8 (separate files). There is no macOS version of this release.
 
-          This is an early version. Keep a copy of your project, and listen to every export before you publish it.
+          Testing is limited to Windows for now. Keep a copy of your project, and listen to every export before you publish it.
 
           **Windows**
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
