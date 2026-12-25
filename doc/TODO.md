@@ -16,7 +16,7 @@ Only open work. What is built is in `ARCHITECTURE.md`.
   Live on Windows: click to play while stopped, A/B, and silence as soon as Live plays.
 - Ask AI engineer with a real key: OpenAI, which gets its own API since 0.2.0 and was only tested against a stand-in, and Gemini with
   a whole album: time and quality. By hand, with ChatGPT and a whole album, it works.
-- Run the AU and VST3 on a Mac. macOS is off in CI, except when started by hand: GitHub often has no runner free.
+- Run the AU and VST3 on a Mac, in a DAW, and the installer. So far only the automatic checks on GitHub ran.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs

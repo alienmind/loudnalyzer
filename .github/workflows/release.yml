@@ -126,10 +126,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Off for now: GitHub often has no macOS runner free, and that held up the release. Start the workflow by hand to run it.
-  # To bring it back: remove this condition, add macos to the needs of the release, and its part to the notes.
+  # Not for pull requests: GitHub sometimes has no macOS runner free and cancels the job after 15 minutes. For a branch, start the
+  # workflow by hand. When a release has no macOS files because of that, "Re-run failed jobs" is enough.
   macos:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -186,7 +186,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, windows-32bit, windows7]
+    needs: [windows, windows-32bit, windows7, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -201,9 +201,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<EOF
-          Loudnalyzer $VERSION for Windows 10 or later, and Windows 7 and 8 (separate files). There is no macOS version of this release.
+          Loudnalyzer $VERSION for Windows 10 or later, Windows 7 and 8 (separate files), and macOS.
 
-          Testing is limited to Windows for now. Keep a copy of your project, and listen to every export before you publish it.
+          In a DAW it was only tried on Windows. Keep a copy of your project, and listen to every export before you publish it.
 
           **Windows**
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
@@ -211,6 +211,10 @@ jobs:
           - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
           - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit-vst3.zip\` or \`-32bit-\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet. Install only one version on a computer.
           - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the Windows 7 ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
+
+          **macOS** 10.13 or later, Apple Silicon and Intel. It passes all automatic checks and Apple's Audio Unit check on GitHub, but nobody has tried it in a DAW yet.
+          - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`, with VST3 and Audio Unit. Not notarized by Apple, so macOS blocks it first: open it once, then System Settings > Privacy & Security > Open Anyway.
+          - **VST3 and Audio Unit** without an installer: \`Loudnalyzer-$VERSION-macos-vst3-au.zip\`.
 
           **AAX (experimental)**: never tested in Pro Tools and not PACE-signed, so it loads only in Pro Tools Developer.
 
