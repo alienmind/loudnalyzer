@@ -88,27 +88,56 @@ namespace norm
         /** From here on the gain brings up what was hidden under the music. */
         constexpr float noisyGainDb = 8.0f;
 
+        /** So far from the other songs in this band that it is taken for style. Nobody hears more of what is inaudible. */
+        bool isStyle(const Proposal& p, size_t band)
+        {
+            const auto difference = p.againstAlbumDb[band];
+            return std::abs(difference) >= styleDb && (difference < 0.0f || p.bandDb[band] >= inaudibleDb);
+        }
+
+        /** One question for the whole album. Asked at each song it would hide the advice that matters. */
+        void adviseStyle(AlbumPlan& album)
+        {
+            juce::StringArray bands;
+            for (size_t b = 0; b < numBands; ++b)
+            {
+                juce::StringArray more, less;
+                for (size_t i = 0; i < album.tracks.size(); ++i)
+                    if (isStyle(album.tracks[i], b))
+                        (album.tracks[i].againstAlbumDb[b] > 0.0f ? more : less).add(juce::String((int) i + 1));
+                juce::StringArray parts;
+                for (const auto& [list, word] : { std::pair(&more, "much more"), std::pair(&less, "much less") })
+                    if (! list->isEmpty())
+                        parts.add(juce::String(word) + " in track" + (list->size() > 1 ? "s " : " ") + list->joinIntoString(", "));
+                if (! parts.isEmpty())
+                    bands.add(juce::String(bandName((int) b)) + " band: " + parts.joinIntoString(", "));
+            }
+            if (! bands.isEmpty())
+                album.advice.push_back({ Priority::low, {}, "Some songs sound very different from the others. If that is meant, leave it",
+                                         bands.joinIntoString(". ") + ". They are 8 dB or more from the middle of this album, which is usually style. If not, change the balance of the instruments: an EQ does not close it." });
+        }
+
         void adviseTone(AlbumPlan& album, size_t index, const Settings& s, bool compare)
         {
             auto& p = album.tracks[index];
             const auto& crossovers = album.plan.crossovers;
+            std::vector<std::pair<int, size_t>> cuts;   // third octave, and place in the list
             for (size_t b = 0; compare && b < numBands; ++b)
             {
                 const auto difference = p.againstAlbumDb[b];
-                if (std::abs(difference) < 2.0f)
+                if (std::abs(difference) < 2.0f || std::abs(difference) >= styleDb)
                     continue;
                 const auto tooMuch = difference > 0.0f;
-                const auto meant = std::abs(difference) >= styleDb;
                 if (p.toneDb[b] != 0.0f && std::abs(difference + p.toneDb[b]) < 2.05f)
                     continue;   // tone match does it
-                if (p.bandDb[b] < inaudibleDb && (tooMuch || ! meant))
+                if (p.bandDb[b] < inaudibleDb)
                     continue;
 
                 // Where in the band the difference is largest.
                 const auto from = b == 0 ? 0.0 : (double) crossovers[b - 1];
                 const auto to = b == numBands - 1 ? 1.0e6 : (double) crossovers[b];
                 auto largest = 0.0f;
-                auto hz = from;
+                auto third = -1;
                 for (int t = 0; t < numThirds; ++t)
                 {
                     const auto centre = thirdCentre(t);
@@ -120,11 +149,12 @@ namespace norm
                     if (d > largest)
                     {
                         largest = d;
-                        hz = centre;
+                        third = t;
                     }
                 }
-                if (largest <= 0.0f)
+                if (third < 0)
                     continue;
+                const auto hz = thirdCentre(third);
 
                 // The track at the other end, to compare by ear.
                 size_t other = index;
@@ -135,25 +165,22 @@ namespace norm
 
                 Advice a;
                 a.hz = hz;
-                a.priority = ! meant && std::abs(difference) >= 4.0f ? Priority::high : Priority::medium;
+                a.priority = std::abs(difference) >= 4.0f ? Priority::high : Priority::medium;
                 const auto amount = juce::jlimit(1.0f, 4.0f, std::abs(difference) * 0.6f);
                 const juce::String shape = b == 0 && hz < 60.0 ? "low shelf" : b == numBands - 1 && hz > 7000.0 ? "high shelf" : "wide bell";
-                if (meant)
-                    a.action = "Is it meant to have so " + juce::String(tooMuch ? "much" : "little") + " around " + hertz(hz) + "? If so, leave it";
-                else
-                    a.action = juce::String(tooMuch ? "Cut" : "Raise") + " about " + oneDecimal(amount) + " dB around " + hertz(hz) + " (" + shape + ")";
+                a.action = juce::String(tooMuch ? "Cut" : "Raise") + " about " + oneDecimal(amount) + " dB around " + hertz(hz) + " (" + shape + ")";
                 a.why = juce::String(bandName((int) b)) + " band is " + oneDecimal(std::abs(difference)) + " dB "
-                      + (meant ? (tooMuch ? "above the middle of" : "below the middle of") : (tooMuch ? "too strong for" : "too weak for")) + " this album";
+                      + (tooMuch ? "too strong for" : "too weak for") + " this album";
                 if (other != index)
                     a.why << ", and " << oneDecimal(std::abs(difference - album.tracks[other].againstAlbumDb[b])) << " dB "
                           << (tooMuch ? "above" : "below") << " track " << (int) other + 1;
                 a.why << ".";
-                if (meant)
-                    a.why << " That much is usually style. If not, change the balance of the instruments: an EQ does not close it.";
-                else if (tooMuch && s.multiband && p.reductionDb[b] < -0.2f)
+                if (tooMuch && s.multiband && p.reductionDb[b] < -0.2f)
                     a.why << " The compressor here already takes " << oneDecimal(-p.reductionDb[b]) << " dB; the mix is the better place.";
                 if (p.toneDb[b] != 0.0f)
                     a.why << " Tone match already does " << oneDecimal(std::abs(p.toneDb[b])) << " dB of it.";
+                if (tooMuch)
+                    cuts.push_back({ third, p.advice.size() });
                 p.advice.push_back(a);
             }
 
@@ -165,10 +192,15 @@ namespace norm
                 if (above < 10.0f || at(t) - p.stats.lufs <= -20.0f)
                     continue;
                 const auto mains = [t](double hz) { return hz <= thirdUpperEdge(t) && hz > thirdUpperEdge(t - 1); };
-                p.advice.push_back({ Priority::low, {}, "Listen for a resonance around " + hertz(thirdCentre(t)),
-                                     "It stands " + oneDecimal(above) + " dB over the frequencies next to it. Fine if it is a drone or the key of the song."
+                const auto why = "It stands " + oneDecimal(above) + " dB over the frequencies next to it. Fine if it is a drone or the key of the song."
                                          + (mains(50.0) || mains(60.0) ? juce::String(" Hum from the mains sits here too (") + (mains(50.0) ? "50" : "60")
-                                                                              + " Hz): that stays when the music pauses." : juce::String()), thirdCentre(t) });
+                                                                              + " Hz): that stays when the music pauses." : juce::String());
+                // The same place twice is one thing to do.
+                const auto cut = std::find_if(cuts.begin(), cuts.end(), [t](const auto& c) { return std::abs(c.first - t) <= 1; });
+                if (cut != cuts.end())
+                    p.advice[cut->second].why << " Listen to " << hertz(thirdCentre(t)) << " first: much of it may be one tone. " << why;
+                else
+                    p.advice.push_back({ Priority::low, {}, "Listen for a resonance around " + hertz(thirdCentre(t)), why, thirdCentre(t) });
             }
         }
 
@@ -262,6 +294,9 @@ namespace norm
             ranges.push_back(p.stats.range);
         std::sort(ranges.begin(), ranges.end());
         const auto compare = listeningAt < 0.0 && album.tracks.size() >= minTracksToCompare;
+        album.advice.clear();
+        if (compare)
+            adviseStyle(album);
         const auto medianRange = ranges.empty() ? 0.0f : ranges[ranges.size() / 2];
 
         for (size_t i = 0; i < album.tracks.size(); ++i)
@@ -300,9 +335,13 @@ namespace norm
                 p.advice.push_back({ Priority::medium, {}, "Play this track from start to end",
                                      "Part of it, or the silence around it, was not measured, so its numbers can still change." });
             std::stable_sort(p.advice.begin(), p.advice.end(), [](const Advice& a, const Advice& b) { return a.priority < b.priority; });
+            auto differs = false;
+            for (size_t b = 0; b < numBands; ++b)
+                differs = differs || isStyle(p, b);
             if (p.advice.empty())
                 p.advice.push_back({ Priority::low, {}, "Nothing to fix: the gain is enough",
-                                     compare ? "Level, tone and stereo fit the rest of the album."
+                                     compare && differs ? "Level and stereo are fine. Its tone is far from the other songs: see Whole album."
+                                     : compare ? "Level, tone and stereo fit the rest of the album."
                                      : listeningAt >= 0.0 ? "Level and stereo are fine. It is compared with the album when you stop playing."
                                      : "Level and stereo are fine. Comparing the tone needs at least " + juce::String((int) minTracksToCompare) + " tracks." });
             juce::StringArray tone;

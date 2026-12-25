@@ -481,6 +481,12 @@ namespace
                 overview();
                 table();
             }
+            if (! view.album.advice.empty())
+            {
+                caption("WHOLE ALBUM, MEASURED");
+                advice(view.album.advice);
+                y += 12.0f;
+            }
             if (view.notes.album.isNotEmpty())
             {
                 caption(juce::String("WHOLE ALBUM, AI ENGINEER") + (view.notesAreOld ? " (about an earlier measurement)" : ""));

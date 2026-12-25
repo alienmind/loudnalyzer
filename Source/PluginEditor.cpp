@@ -1082,6 +1082,11 @@ void LoudnalyzerEditor::showAdvice()
         }
         add("TRACK " + juce::String(selected + 1) + ", MEASURED", cyan);
         addList(view->album.tracks[(size_t) selected].advice);
+        if (! view->album.advice.empty())
+        {
+            add("WHOLE ALBUM, MEASURED", cyan);
+            addList(view->album.advice);
+        }
         if (view->notes.album.isNotEmpty())
         {
             add("WHOLE ALBUM, AI ENGINEER", cyan);

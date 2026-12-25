@@ -154,7 +154,7 @@ there is no player: that mode never changes the sound.
 The table always has advice worked out from the measurements: which peaks hold a track back and
 by how much, which band is too strong or weak against the album and which track to compare with,
 which frequencies cancel in mono and when, balance, tracks that are already dense, and noise that a large gain brings up.
-A difference of 8 dB or more is usually style, so there it asks instead of telling you to change it.
+A difference of 8 dB or more is usually style, so there it asks once for the whole album instead of telling you to change it.
 
 Times count from the start of the track, wherever it lies on the timeline. The timeline position is
 next to them. While you play or export in Listen, the window goes to the track being measured and shows

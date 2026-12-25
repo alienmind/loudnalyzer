@@ -121,6 +121,7 @@ namespace norm
     struct AlbumPlan
     {
         std::vector<Proposal> tracks;
+        std::vector<Advice> advice;    // about the album as a whole, often empty
         Plan plan;
         std::array<float, numThirds> spectrumDb {};    // album average, loudness removed
         float commonLufs = 0.0f;   // loudest target that every track reaches under the ceiling

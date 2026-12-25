@@ -632,6 +632,8 @@ juce::String LoudnalyzerProcessor::getReport() const
              << "\t" << (i < v->notes.tracks.size() ? listed(v->notes.tracks[i]) : juce::String())
              << "\t" << listed(p.advice) << "\n";
     }
+    if (! v->album.advice.empty())
+        text << "\nWhole album, measured\n" << listed(v->album.advice) << "\n";
     if (v->notes.album.isNotEmpty())
         text << "\nWhole album, AI engineer" << (v->notesAreOld ? " (about an earlier measurement)" : "") << "\n" << v->notes.album.trim() << "\n";
     return text;

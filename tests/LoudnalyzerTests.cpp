@@ -922,7 +922,11 @@ namespace
             check(mentions(a, "2 places in the mix: 0:53 to 0:55 into the track by up to") && mentions(a, "1:20 by"),
                   "peaks close together are one passage, from first to last");
             check(mentions(a, "each one over -4.0 dBTP"), "and all of them have to come down");
-            check(mentions(b, "Is it meant to have so much") && ! mentions(b, "Cut about"), "a large difference is a question, not a cut");
+            check(! mentions(b, "Cut about") && ! mentions(b, "Low band is"), "a large difference is no cut");
+            check(made.advice.size() == 1 && made.advice[0].why.startsWith("Low band: much more in track 2. "), "but one question for the album, without what nobody hears");
+            b.againstAlbumDb[0] = 5.0f;
+            addAdvice(made, s, -1.0);
+            check(made.advice.empty() && mentions(b, "Cut about") && ! mentions(b, "Listen for a resonance around 50 Hz"), "a cut and a resonance at the same place are one advice");
             check(mentions(b, "Raise about") && ! mentions(b, "High band is"), "a band nobody hears is not raised");
             check(! mentions(c, "High band is"), "and not called too much");
             check(mentions(b, "hiss") && ! mentions(a, "hiss"), "a large gain: listen for noise");

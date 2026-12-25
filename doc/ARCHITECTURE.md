@@ -128,9 +128,9 @@ that measurements came in during the last second, because some hosts just stop c
 
 - **Peaks**: every second over what the target allows. Seconds closer than 3 s are one passage, named from first to last,
   because all its peaks hold the track back. More than 6 places or 12 seconds: control the hits, or accept less.
-- **Tone**: 2 dB off the album's median gives a cut or a raise of 4 dB at most. From 8 dB on it is taken for style and becomes a
-  question. A band more than 45 dB under the loudness of its song gets no EQ advice: nobody hears that.
-- **Resonance**: one third octave 10 dB over its neighbours. At 50 and 60 Hz it says that it can be hum. A third octave cannot tell
+- **Tone**: 2 dB off the album's median gives a cut or a raise of 4 dB at most. From 8 dB on it is taken for style: one
+  question for the whole album (`AlbumPlan::advice`), not one at each song. A band more than 45 dB under the loudness of its song gets no EQ advice: nobody hears that.
+- **Resonance**: one third octave 10 dB over its neighbours. Next to a cut of Tone it is a part of that advice. At 50 and 60 Hz it says that it can be hum. A third octave cannot tell
   hum from a bass note.
 - **Mono**: correlation under -0.3 all through is a phase fault. Only for some seconds, it is a place to listen to in mono.
 - **Noise**: the quiet parts get 8 dB louder or more, upward compression included.
