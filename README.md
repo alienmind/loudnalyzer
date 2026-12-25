@@ -15,7 +15,7 @@ and you can compare original and corrected at the same volume.
 It is not a full mastering suite: there is no EQ to turn by hand, and it does not take part in the loudness war. Start
 from mixes you already like.
 
-Status: 0.2.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
+Status: 0.2.0. In a DAW it was only tried on Windows: the macOS version passes the automatic checks, no more. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
 
 ## Using it
@@ -276,8 +276,8 @@ configure with `-DLOUDNALYZER_COPY_AFTER_BUILD=ON`:
 
 For a release add `-DLOUDNALYZER_LTO=ON`: smaller and faster code, but links take minutes.
 
-GitHub builds and tests Windows on every push to `main`. macOS only when the workflow is started by hand,
-for now, so new releases have no macOS files. Pushing a tag `v*` also makes a
+GitHub builds and tests Windows and macOS on every push to `main`, and only Windows for a pull request, because a macOS
+machine is not always free. Pushing a tag `v*` also makes a
 release with installers and zips; a tag with a suffix, like `v0.2.0-beta1`, is a pre-release. See
 [installer/README.md](installer/README.md).
 

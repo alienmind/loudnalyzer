@@ -110,8 +110,8 @@ namespace norm
                     last = (header >> 31) != 0;
                     const auto type = (int) ((header >> 24) & 127);
                     juce::MemoryBlock block;
-                    const auto size = (juce::ssize_t) (header & 0xffffff);
-                    if (in.isExhausted() || (juce::ssize_t) in.readIntoMemoryBlock(block, size) != size)
+                    const auto size = (juce::pointer_sized_int) (header & 0xffffff);
+                    if (in.isExhausted() || (juce::pointer_sized_int) in.readIntoMemoryBlock(block, size) != size)
                         return false;
                     if (type != 4 && type != 1)   // comments are ours, padding is not needed
                         writeBlock(type, block.getData(), block.getSize(), false);
@@ -317,7 +317,7 @@ namespace norm
         const auto pattern = o.pattern.trim().isEmpty() ? juce::String(FileOptions::defaultPattern) : o.pattern;
         for (int i = 0; i < pattern.length(); ++i)
         {
-            const auto c = pattern[i], next = c == '%' ? pattern[i + 1] : 0;
+            const juce::juce_wchar c = pattern[i], next = c == '%' ? pattern[i + 1] : 0;
             const auto digits = juce::jmax(2, juce::String(song.total).length());
             juce::String value;
             switch (next)
