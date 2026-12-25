@@ -198,8 +198,8 @@ Not planned: saturation, widening, or making things as loud as possible. Details
 Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/latest/download/loudnalyzer-diagnose.cmd)
 and double click it. It checks whether the plugin is in the right folder, is the right version, and
 loads on this computer, and looks at what FL Studio found. It writes `Loudnalyzer-report.txt` to the
-desktop. It changes nothing and sends nothing. The report names the other VST3 plugins and holds no
-user or computer name: read it before you send it.
+desktop. It changes nothing and sends nothing. The report holds no user or
+computer name: read it before you send it.
 
 ## Building
 
@@ -220,16 +220,20 @@ cmake -B build-x86 -G "Visual Studio 18 2026" -A Win32
 cmake --build build-x86 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
 ```
 
-For Windows 7 and 8 the same code is built with JUCE 7.0.12, the VST3 only. This needs Visual Studio
+For Windows 7 and 8 the same code is built with JUCE 7.0.12, as a VST2 only. This needs Visual Studio
 2022: the 2026 compiler no longer supports Windows 7. Use `-A Win32` for a 32 bit DAW.
 
 ```
 cmake -B build-win7 -G "Visual Studio 17 2022" -A x64 -DLOUDNALYZER_WINDOWS7=ON
-cmake --build build-win7 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
+cmake --build build-win7 --config Release --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
 ```
 
-Both versions are the same plugin for a DAW, so a project opens with either. Install only one of them
-on a computer. The Windows 7 version has not been tried on a real Windows 7 yet.
+Up to v0.1.0 the Windows 7 version was a VST3. A DAW sees VST2 and VST3 as two plugins: a project saved with one does not
+open with the other. Copy `Loudnalyzer.dll` into the VST folder of the DAW, and remove an older `Loudnalyzer.vst3`.
+The Windows 7 version has not been tried on a real Windows 7 yet.
+
+VST2 needs headers that Steinberg no longer gives out. The build downloads [FST](https://git.iem.at/zmoelnig/FST), written
+without them, under GPLv3.
 
 macOS, universal (Apple Silicon and Intel) for 10.13 and later:
 
@@ -264,4 +268,4 @@ How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TOD
 
 [MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). MP3 files are written with
 [LAME](https://lame.sourceforge.io) 3.100, unchanged, under the LGPL. JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
-obligations. The Windows 7 version uses JUCE 7 under GPLv3, so its binaries are under GPLv3.
+obligations. The Windows 7 version uses JUCE 7 and FST under GPLv3, so its binaries are under GPLv3.

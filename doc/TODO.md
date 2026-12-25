@@ -15,6 +15,10 @@
   free. So v0.1.0 has no macOS files: the site and README must say so.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
+- v0.1.1-beta1 is for Windows 7 only and a VST2, for that user. The DLL passes a load test on Windows 11, which shares its
+  header with the plugin. Still to see: a real DAW, and FL Studio on Windows 7. If the VST3 did not load because Windows 7 lacks
+  something, the VST2 will not load either: the report tells.
+- Before the next release for all: the jobs that `release.yml` leaves out for v0.1.1-beta, and VST2, VST3 or both for Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
