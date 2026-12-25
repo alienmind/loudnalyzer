@@ -1,4 +1,267 @@
 # Loudnalyzer
 
-**Gentle mastering for whole albums.** An audio plugin that goes last on the master channel, measures the
-album and gives each track one gain, so that all songs sit at a comparable loudness and keep their dynamics.
+![Loudnalyzer](doc/logo.jpg)
+
+[Watch the video](https://youtu.be/b2PZzhNrTwg) (one minute)
+
+**Gentle mastering for whole albums.** Loudnalyzer brings your songs to a comparable loudness, keeps
+peaks under the ceiling and tidies the sound lightly, while leaving the dynamics of each song as intact
+as possible. VST3, AU and AAX.
+
+Put it last on the master channel and play the album once. It finds the tracks, measures them and gives
+each one **one fixed gain**, changed only in the silence between tracks. Compression is gentle and capped,
+and you can compare original and corrected at the same volume.
+
+It is not a full mastering suite: there is no EQ, and it does not take part in the loudness war. Start
+from mixes you already like.
+
+Status: 0.1.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
+original and corrected. The rest is only tested without a DAW.
+
+## Using it
+
+1. Lay out the album on the timeline, on one track or several, with silence between the songs.
+   Put Loudnalyzer last on the master.
+2. **1 Listen**: play the album from start to end. The audio is not changed. Order does not
+   matter: play one song again and only that song is measured again.
+   Exporting that range in this step measures it too, usually faster than playing. Throw that file away.
+3. Read the table: loudness, range, true peak and correlation of each track, the proposed
+   **gain**, and a recommendation. Click a row to read everything about that track. Correct a
+   gain with **Trim** if you like.
+4. **2 Correct the sound**: the plugin now changes what passes through it. Leave this on and export
+   from your DAW as usual. Your clips and faders stay as they are. The Result columns show what
+   really came out.
+
+When you export, turn off Normalize in the DAW: it would change the levels again. Leave the fader of
+the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press
+**Reset measurement** and listen again. It forgets everything measured and keeps your options.
+
+If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
+
+**Export as split tracks** writes one corrected WAV per track straight from the recorded sound, without
+the silence around it and without an export from the DAW. It needs **Record**: switch it on, then play or
+export the album once in 1 Listen. The files are 24 bit, at the rate of the project, in a new folder.
+
+- **File names** follow a pattern: pick a common one, or write your own with `%n` track number, `%N` number of tracks,
+  `%t` title, `%a` artist, `%b` album, `%Y` year and `%f` name of the dropped file. Any other text stays, so a prefix just goes in
+  front. What is empty is left out. Your last choice is remembered.
+- **Titles**: paste your track list, one title per line. Artist, album, year and titles are saved with the project.
+- **MP3** (320 kbps), **FLAC** and **AIFF** can be written next to the WAV. MP3 changes peaks a little, so keep the ceiling at
+  -1 dB or lower.
+- **Artwork**: a JPG, PNG or GIF. It goes into every file as the front cover, together with the texts.
+
+You can also drop a finished export on the window (WAV, AIFF or FLAC) to have it cut:
+
+- One file, the whole album: cut and numbered as in the table. If the file does not match the table, it
+  is cut at its own silences, and the panel says so.
+- Several files, from an export with one file per DAW track: each keeps only its song, numbered by its
+  place on the timeline.
+
+Names, texts and formats work the same here. The sound is copied sample for sample into a new folder next to the export,
+at the same rate and bit depth. Nothing is overwritten. The panel shows the loudness and true peak of every song.
+
+**Copy all** puts everything on the clipboard: the table, all recommendations of every track, and what the AI engineer says
+about the whole album. It pastes into a spreadsheet.
+
+| Control | What it does |
+|---|---|
+| Target | Integrated loudness for every track. A profile fills in target and ceiling |
+| Ceiling | True peak limit, your headroom. A track that would go over is raised less |
+| Peak control | Off by default. For tracks that a few peaks keep short of the target: raises them further and lets the limiter take those peaks off, by 3 dB at most. Tracks that reach the target are not touched. With Upward compression on too, it goes first |
+| Upward compression | Off by default. For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
+| Low and high cut | 12 dB per octave, the same for the whole album |
+| Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
+| Glue | Off by default. One slow compressor over the whole sound, for the louder half of each song. Not needed when a glue compressor already sits before Loudnalyzer |
+| Max compression | Multiband and Glue together never turn a band down by more than this. 2 dB by default |
+| Silence below, Shortest gap | What counts as a cut between tracks |
+
+**Advanced** opens the rest. The defaults are meant to be left alone, and Reset brings them back.
+Max compression and the ceiling hold whatever is set here.
+
+| Advanced | Default | What it does |
+|---|---|---|
+| Stands out from | 1 dB | A band this much over the rest of the album is brought back |
+| Bring back | 50 % | How much of that difference is taken away |
+| Ratio, strong band and other bands | 2 : 1, 1.5 : 1 | For bands that stand out, and for the others |
+| Loudest moments | 5 % | The part of the song the other bands work on |
+| Attack, Release | 30 ms, 250 ms | Multiband |
+| Glue: Ratio, Works on the loudest | 2 : 1, 50 % | The threshold follows from the share, for each song |
+| Glue: Speed, Ignore bass below | 300 ms, 100 Hz | |
+| Take off peaks at most | 3 dB | Peak control. More than this can be heard |
+| Upward: Lift at most, Ratio | 3 dB, 2 : 1 | Counted down from the ceiling. A higher ratio makes the track denser |
+| Upward: Release | 150 ms | How soon the lift is back after a peak |
+| Raise at most | 12 dB | Beyond this the mix is the better place |
+| Limiter release | 100 ms | How soon the limiter lets go after a peak |
+| Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
+
+Your options are remembered: a new Loudnalyzer starts with the ones you last chose, always in 1 Listen and with
+Record off. A saved project keeps its own.
+
+**Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
+and turns to Custom when you change either number.
+
+| Profile | LUFS | dBTP | Where the figures come from |
+|---|---|---|---|
+| All streaming services | -14 | -1 | Our choice: one master for every service |
+| Spotify | -14 | -1 | [Spotify](https://support.spotify.com/us/artists/article/loudness-normalization/) |
+| Apple Music | -16 | -1 | [Reported](https://beamtracer.com/blog/streaming-loudness-targets), no stereo figure from Apple found |
+| YouTube, Tidal | -14 | -1 | Reported, not official |
+| Amazon Music | -14 | -2 | Reported, and sources differ on the ceiling |
+| Deezer | -15 | -1 | Reported, not official |
+| Dynamic album | -18 | -1 | Our choice, not a service |
+| Broadcast | -23 | -1 | EBU R128 |
+
+These are the levels the services play at, not delivery rules. They change: check before a release.
+
+A true peak limiter sits at the end. Without Peak control it is a safety net: the gains are chosen so it
+should not work. With it, the limiter takes off what was planned. The meter turns amber, then red, when it takes more.
+
+## Comparing original and corrected
+
+Switch on **Record** above the graph, then play or export the album in 1 Listen. After that choose
+2 Correct the sound and, with the DAW stopped, click any place in the graph to hear it from there. In 1 Listen
+there is no player: that mode never changes the sound.
+
+- **A Original** and **B Corrected** change at once, at the same place. B is what an export would give
+  with the settings of this moment, so you can turn a knob and listen.
+- **Match volume** is off: you hear the real difference, volume included. Switch it on to play both equally
+  loud, and hear only what the compression does to the tone. The export does not change.
+- As soon as the DAW plays or exports, the player is silent. It can never end up in your export.
+- Record is off by default. It takes about 1 GB per hour, in a temporary file on your computer, which is
+  deleted when you switch it off, press Reset measurement or close the project. Silence takes no room.
+
+## Recommendations
+
+The table always has advice worked out from the measurements: which peaks hold a track back and
+by how much, which band is too strong or weak against the album and which track to compare with,
+which frequencies cancel in mono and when, balance, tracks that are already dense.
+
+Times count from the start of the track, wherever it lies on the timeline. The timeline position is
+next to them. While you play or export in Listen, the window goes to the track being measured and shows
+what can be told so far. The rest comes when the track ends, and nothing is compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
+was not played from start to end says so.
+
+## What you see
+
+- **Album**: all songs, sized to fit. If playback runs on in silence, the graph stays on the songs.
+  **Detail** draws every pixel with scales: the loudest moments (light), the average (solid) and where
+  the gain puts the loudest (amber line). Both show the same measurements. Zoom with the mouse wheel or with
+  **-** and **+**, move sideways with Shift and the wheel, and go back with **All**.
+- **Levels and stereo field**, live: peak and RMS of left and right, a polar plot of the stereo
+  image, correlation and balance. The table has correlation, width and balance of each track.
+- **Spectrum**: the selected track against the album, and what plays now. The dashed line is how the ear hears
+  (equal loudness curve, Fletcher-Munson, ISO 226 at 80 phon): every point sounds as loud as the track's level
+  at 1 kHz. It holds for single tones, so for music it is a guide, not a target.
+- **Spectrogram** of the selected track.
+- **History** of the selected track: momentary and short term loudness, integrated loudness, target,
+  the peaks that hold it back, and correlation below.
+
+**Ask AI engineer** is optional and uses your own key. Under AI settings pick your service, or enter an API address
+that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local server on
+`http://localhost`), your key, and a model. Then:
+
+- It sends only measurements, and only when you press the button. No audio, names or project data.
+- The key stays on this computer, never in the DAW project. On Windows it is encrypted for your user.
+  On macOS it is not encrypted yet: it is in a file that only your user can read.
+- The answers are saved with the project. They are advice: the AI changes nothing.
+
+The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
+
+**Run my own AI analysis** does the same by hand, with any AI and without a key. It copies or saves one text with the
+prompt, how to answer and the measurements as JSON. Give it to the AI, with your songs if it can listen, and paste
+the answer back. The plugin sends nothing.
+
+## What comes next
+
+Plans, not promises. Each one off by default, with a cap, and to be heard in A/B:
+
+1. **More exact levels**: measure the corrected sound from the recording, then fine-tune the gain.
+2. **Leave a song alone**: a switch per song for only the gain, for the interlude that is meant to sound different.
+3. **Mono repair**: bring back what cancels on a mono speaker, only in the band where it happens.
+4. **Tone match**: a small, wide EQ per song, for the one that is duller or boomier than the rest of the album.
+5. **Reference**: a finished album next to yours, as a picture.
+6. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
+
+Not planned: saturation, widening, or making things as loud as possible. Details are in [doc/TODO.md](doc/TODO.md).
+
+## Limits
+
+- The host must report a timeline position. Without one the tracks cannot be told apart.
+- Tracks that run into each other without silence count as one.
+- Up to 64 tracks and 4 hours. Mono or stereo.
+- AAX is experimental: never run in Pro Tools and not PACE-signed, so only Pro Tools Developer
+  can load it. The AU passes
+  Apple's check on GitHub but has not been tried in a DAW.
+
+## If the DAW does not find it (Windows)
+
+Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/latest/download/loudnalyzer-diagnose.cmd)
+and double click it. It checks whether the plugin is in the right folder, is the right version, and
+loads on this computer, and looks at what FL Studio found. It writes `Loudnalyzer-report.txt` to the
+desktop. It changes nothing and sends nothing. The report names the other VST3 plugins and holds no
+user or computer name: read it before you send it.
+
+## Building
+
+You need CMake and Git, and Visual Studio 2026 with "Desktop development with C++" (CMake 4.2 or
+later) on Windows, or Xcode (CMake 3.22 or later) on macOS. The first configure clones JUCE.
+
+Windows:
+
+```
+cmake -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AAX --target LoudnalyzerTests
+```
+
+For a 32 bit DAW, the VST3 only. It needs Windows 10 or later too, like JUCE 8:
+
+```
+cmake -B build-x86 -G "Visual Studio 18 2026" -A Win32
+cmake --build build-x86 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
+```
+
+For Windows 7 and 8 the same code is built with JUCE 7.0.12, the VST3 only. This needs Visual Studio
+2022: the 2026 compiler no longer supports Windows 7. Use `-A Win32` for a 32 bit DAW.
+
+```
+cmake -B build-win7 -G "Visual Studio 17 2022" -A x64 -DLOUDNALYZER_WINDOWS7=ON
+cmake --build build-win7 --config Release --target Loudnalyzer_VST3 --target LoudnalyzerTests
+```
+
+Both versions are the same plugin for a DAW, so a project opens with either. Install only one of them
+on a computer. The Windows 7 version has not been tried on a real Windows 7 yet.
+
+macOS, universal (Apple Silicon and Intel) for 10.13 and later:
+
+```
+cmake -B build -G Xcode
+cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AU --target Loudnalyzer_AAX --target LoudnalyzerTests
+```
+
+There is no Linux build.
+
+The plugins land in `build/Loudnalyzer_artefacts/Release/`. Copy them to your plugin folder, or
+configure with `-DLOUDNALYZER_COPY_AFTER_BUILD=ON`:
+
+| | Windows | macOS |
+|---|---|---|
+| VST3 | `C:\Program Files\Common Files\VST3`, for 32 bit on 64 bit Windows `C:\Program Files (x86)\Common Files\VST3` | `~/Library/Audio/Plug-Ins/VST3` |
+| AU | | `~/Library/Audio/Plug-Ins/Components` |
+
+For a release add `-DLOUDNALYZER_LTO=ON`: smaller and faster code, but links take minutes.
+
+GitHub builds and tests Windows on every push to `main`. macOS only when the workflow is started by hand,
+for now, so new releases have no macOS files. Pushing a tag `v*` also makes a
+release with installers and zips; a tag with a suffix, like `v0.2.0-beta1`, is a pre-release. See
+[installer/README.md](installer/README.md).
+
+`LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window,
+and `LoudnalyzerTests --speed` measures how fast an export can go.
+
+How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).
+
+## License
+
+[MIT](LICENSE). The Inter font in the plugin is under the [SIL Open Font License](doc/design/fonts/OFL.txt). MP3 files are written with
+[LAME](https://lame.sourceforge.io) 3.100, unchanged, under the LGPL. JUCE is used under its AGPLv3 option. Distributing binaries brings in AGPLv3
+obligations. The Windows 7 version uses JUCE 7 under GPLv3, so its binaries are under GPLv3.

@@ -1,0 +1,222 @@
+# Builds and tests Windows (VST3 in 64 and 32 bit, the same for Windows 7, experimental AAX) and macOS (VST3, AU, experimental AAX), with an
+# installer for each. A push to main, a pull request or a run by hand uploads workflow artifacts.
+# A pushed tag v* also attaches everything to a GitHub release. A failed test stops the release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Slow to link, so only for what people download.
+  LTO: ${{ github.ref_type == 'tag' && 'ON' || 'OFF' }}
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -A x64 "-DLOUDNALYZER_LTO=$env:LTO"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_AAX --target LoudnalyzerTests
+
+      - name: Test
+        run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $a = "build/Loudnalyzer_artefacts/Release"
+          Compress-Archive -Path "$a/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-vst3.zip"
+          Compress-Archive -Path "$a/AAX/Loudnalyzer.aaxplugin" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-aax-experimental.zip"
+          Copy-Item tools/loudnalyzer-diagnose.cmd dist
+
+      # Inno Setup 6 is preinstalled on windows-latest.
+      - name: Installer
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc -ErrorAction Stop).Source }
+          & $iscc "/DAppVersion=$env:VERSION" "/DOutDir=$PWD\dist" installer\windows\Loudnalyzer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loudnalyzer-windows
+          path: dist/*
+          if-no-files-found: error
+
+  # For 32 bit DAWs. VST3 only, no installer.
+  windows-32bit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -A Win32 "-DLOUDNALYZER_LTO=$env:LTO"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target LoudnalyzerTests
+
+      - name: Test
+        run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows-32bit-vst3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loudnalyzer-windows-32bit
+          path: dist/*
+          if-no-files-found: error
+
+  # The same code with JUCE 7. Visual Studio 2022, because the 2026 compiler no longer supports Windows 7.
+  windows7:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+          - { platform: x64, bits: 64bit }
+          - { platform: Win32, bits: 32bit }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -G "Visual Studio 17 2022" -T v143 -A ${{ matrix.platform }} -DLOUDNALYZER_WINDOWS7=ON "-DLOUDNALYZER_LTO=$env:LTO"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target LoudnalyzerTests
+
+      - name: Test
+        run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
+
+      # The runner is not Windows 7, so this looks for what Windows 7 would refuse to load.
+      - name: Check the imports
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          $dll = (Get-ChildItem build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3/Contents -Recurse -Filter Loudnalyzer.vst3 -File).FullName
+          $imports = & $dumpbin /nologo /imports $dll
+          if ($LASTEXITCODE -ne 0 -or -not ($imports -match 'KERNEL32.dll')) { throw "Could not read the imports of $dll" }
+          $newer = 'PreciseAsFileTime|WaitOnAddress|WakeByAddress|CreateFile2|GetCurrentThreadStackLimits|SetThreadDescription|GetThreadDescription|ForDpi|GetDpiFor|DpiAwarenessContext|GetPointer|PathCch|PackageFamilyName|PackageFullName|api-ms-win|ext-ms-|vcruntime|msvcp|shcore\.dll|dcomp\.dll|combase\.dll|bcryptprimitives\.dll'
+          $bad = $imports -match $newer
+          if ($bad) { $bad; throw "Windows 7 does not have these" }
+          $imports -match '\.dll$'
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3", "tools/loudnalyzer-diagnose.cmd" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}-vst3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loudnalyzer-windows7-${{ matrix.bits }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Off for now: GitHub often has no macOS runner free, and that held up the release. Start the workflow by hand to run it.
+  # To bring it back: remove this condition, add macos to the needs of the release, and its part to the notes.
+  macos:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Universal and the deployment target come from CMakeLists.txt. Signed ad hoc below.
+      - name: Configure
+        run: cmake -B build -G Xcode -DLOUDNALYZER_LTO=$LTO -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+
+      - name: Build
+        run: cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AU --target Loudnalyzer_AAX --target LoudnalyzerTests -- -quiet
+
+      - name: Test
+        run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests
+
+      # Apple Silicon refuses unsigned code. This is not a Developer ID and nothing is notarized.
+      - name: Ad-hoc sign
+        run: |
+          a=build/Loudnalyzer_artefacts/Release
+          for b in "$a/VST3/Loudnalyzer.vst3" "$a/AU/Loudnalyzer.component" "$a/AAX/Loudnalyzer.aaxplugin"; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --verbose "$b"
+          done
+          lipo -info "$a/VST3/Loudnalyzer.vst3/Contents/MacOS/Loudnalyzer"
+
+      # Apple's own check that a host can load the Audio Unit.
+      - name: Validate the Audio Unit
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          ditto build/Loudnalyzer_artefacts/Release/AU/Loudnalyzer.component ~/Library/Audio/Plug-Ins/Components/Loudnalyzer.component
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aufx Ldnz Jlpz
+
+      - name: Package
+        run: |
+          a=build/Loudnalyzer_artefacts/Release
+          s="stage/Loudnalyzer-$VERSION-macos-vst3-au"
+          mkdir -p dist "$s"
+          ditto "$a/VST3/Loudnalyzer.vst3" "$s/Loudnalyzer.vst3"
+          ditto "$a/AU/Loudnalyzer.component" "$s/Loudnalyzer.component"
+          ditto -c -k --keepParent "$s" "dist/Loudnalyzer-$VERSION-macos-vst3-au.zip"
+          ditto -c -k --keepParent "$a/AAX/Loudnalyzer.aaxplugin" "dist/Loudnalyzer-$VERSION-macos-aax-experimental.zip"
+
+      - name: Installer
+        run: |
+          sh installer/macos/build-pkg.sh "$VERSION" build/Loudnalyzer_artefacts/Release dist
+          rm -rf dist/pkg-work
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loudnalyzer-macos
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, windows-32bit, windows7]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Loudnalyzer $VERSION for Windows 10 or later, and Windows 7 and 8 (separate files). There is no macOS version of this release.
+
+          Testing is limited to Windows for now. Keep a copy of your project, and listen to every export before you publish it.
+
+          **Windows**
+          - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
+          - **VST3**: or unzip and copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
+          - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
+          - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit-vst3.zip\` or \`-32bit-\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet. Install only one version on a computer.
+          - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the Windows 7 ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
+
+          **AAX (experimental)**: never tested in Pro Tools and not PACE-signed, so it loads only in Pro Tools Developer.
+
+          See the [README](https://github.com/$GITHUB_REPOSITORY#readme).
+          EOF
+          # A tag with a suffix (v0.2.0-beta1) is a pre-release, so it never becomes "Latest".
+          PRE=""
+          case "$VERSION" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$VERSION" dist/* $PRE --repo "$GITHUB_REPOSITORY" --title "Loudnalyzer $VERSION" --notes-file notes.md

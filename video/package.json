@@ -1,0 +1,24 @@
+{
+  "name": "loudnalyzer-promo-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "album": "python scripts/demo_album.py",
+    "shots": "node scripts/shots.mjs",
+    "voice": "node scripts/make_voice_elevenlabs.mjs",
+    "studio": "remotion studio src/index.ts --public-dir=../tmp/promo",
+    "render": "remotion render src/index.ts Promo ../tmp/promo/out/loudnalyzer-promo.mp4 --public-dir=../tmp/promo --codec=h264 --crf=18 --audio-codec=aac --audio-bitrate=320k",
+    "render:vertical": "remotion render src/index.ts PromoVertical ../tmp/promo/out/loudnalyzer-promo-vertical.mp4 --public-dir=../tmp/promo --codec=h264 --crf=20 --audio-codec=aac --audio-bitrate=192k",
+    "render:draft": "remotion render src/index.ts Promo ../tmp/promo/out/loudnalyzer-promo-draft.mp4 --public-dir=../tmp/promo --scale=0.5 --audio-codec=aac --audio-bitrate=192k"
+  },
+  "dependencies": {
+    "@elevenlabs/elevenlabs-js": "2.80.0",
+    "@remotion/cli": "4.0.544",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.544"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0"
+  }
+}

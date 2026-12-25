@@ -1,0 +1,53 @@
+---
+title: "Loudnalyzer"
+---
+
+# Loudnalyzer
+
+![Loudnalyzer](logo.jpg)
+
+An audio plugin that makes the tracks of an album sit at a comparable loudness. Put it last on the
+master bus, play the album once, and it finds each track, measures it and proposes one gain for
+it. Every track keeps its own dynamics.
+
+[Download](https://github.com/alienmind/loudnalyzer/releases/latest) |
+[Source on GitHub](https://github.com/alienmind/loudnalyzer)
+
+Testing is limited to Windows for now.
+
+<iframe src="https://www.youtube-nocookie.com/embed/b2PZzhNrTwg" title="Loudnalyzer in one minute" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
+
+## How it works
+
+1. **Listen**: play the album from start to end. The audio is not changed. Tracks are told apart
+   by the silence between them.
+2. **Read the table**: loudness, range, true peak and stereo correlation of each track, the
+   proposed gain, and what to look at in the mix.
+3. **Correct the sound**: the plugin changes what passes through it. Export from your DAW as usual. The
+   table then shows what really came out.
+
+## What it does
+
+- One fixed gain per track, changed only in the silence between tracks.
+- You choose the target loudness and the true peak ceiling, by hand or from a profile:
+  Spotify, Apple Music, YouTube, Amazon Music, Tidal, Deezer, or one master for all of them. A track
+  that would go over the ceiling is raised less.
+- Optional gentle 4 band compression, at most 2 dB per band by default. The bands are found from the
+  album, and a track gets more of it where it stands out from the others.
+- Recommendations worked out from the measurements: which peaks hold a track back, which band is too
+  strong or too weak against the rest of the album, mono and balance problems.
+- Stereo field, levels, spectrum, spectrogram and loudness history, to see what the numbers mean.
+- Optional AI engineer, with your own API key. It gets the measurements only, never audio or names,
+  and only when you press the button. It gives advice and changes nothing.
+
+It is not a mastering suite. It makes small, careful corrections and leaves the music alone.
+
+## Formats
+
+- **VST3** for Windows.
+- **AAX: experimental.** It builds, but it has never run in Pro Tools, and it is not PACE-signed, so
+  only Pro Tools Developer can load it.
+- macOS (VST3 and AU) is planned.
+
+From the maker of [DAWCam](/dawcam/index.html), which records your webcam together with the audio of
+your set.
