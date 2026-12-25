@@ -45,11 +45,11 @@ namespace norm
         float highCutHz = 18000.0f;
         bool multiband = true;
         float maxCompressionDb = 2.0f;  // per band, glue included
-        bool glue = false;              // one more slow compressor over all bands together
-        bool upward = false;            // lifts what lies under the peaks of tracks that stay short of the target
-        bool monoRepair = false;        // brings back what cancels between left and right, in the band where it does
-        bool toneMatch = false;         // a small fixed EQ for songs that stand apart from the album
-        bool peakControl = false;       // lets tracks that stay short go over the ceiling, for the limiter to take off
+        bool glue = true;               // one more slow compressor over all bands together
+        bool upward = true;             // lifts what lies under the peaks of tracks that stay short of the target
+        bool monoRepair = true;         // brings back what cancels between left and right, in the band where it does
+        bool toneMatch = true;          // a small fixed EQ for songs that stand apart from the album
+        bool peakControl = true;        // lets tracks that stay short go over the ceiling, for the limiter to take off
         float silenceLufs = -60.0f;
         float minGapSeconds = 1.0f;
 

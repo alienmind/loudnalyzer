@@ -85,7 +85,7 @@ A song that gets only its gain takes the sound from before all filters. For Mono
 
 ## Player
 
-`Core/Player` is off until Record is on. In Listen the audio thread queues the input (8192 blocks of 256
+`Core/Player` works while Record is on, as it is in a new plugin. In Listen the audio thread queues the input (8192 blocks of 256
 samples). The player's own thread writes it to a temporary file, one chunk per second of the timeline, 24 bit
 with 12 dB of headroom, silent seconds left out. For playback the same thread reads the file, resamples when
 the rate changed, and runs it through two Chains, one passing and one correcting, from 1.5 s before the start
@@ -158,7 +158,8 @@ widths for the line breaks. The marks in the spectrum are `Advice::hz`. Titles a
 ## State
 
 What the user last chose by hand is also in `options.json`, next to `ai.json`, for the next new plugin: only the
-parameters touched, never the mode or Record. A project that loads overrules all of it.
+parameters touched, and Record, never the mode. A project that loads overrules all of it. All switches are on by default; `setStateInformation`
+switches off those that a project does not know, because it was made without them.
 
 Parameters, joins, trims, songs left alone, measured levels, the AI's answer, and the frames zipped (spectrum once a second, all in
 1/100 dB). 9 KB for the 70 s test album.

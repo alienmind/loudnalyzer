@@ -102,7 +102,10 @@ LoudnalyzerProcessor::LoudnalyzerProcessor()
       parameters(*this, nullptr, "Loudnalyzer", createLayout())
 {
     mode = parameters.getRawParameterValue(modeId);
+    parameters.state.setProperty(detailProperty, true, nullptr);
+    parameters.state.setProperty(recordProperty, true, nullptr);
     loadOptions();
+    player.setRecording(parameters.state[recordProperty]);
     touched = std::vector<std::atomic<bool>>((size_t) getParameters().size());
     for (auto* p : getParameters())
         p->addListener(this);
@@ -143,8 +146,9 @@ void LoudnalyzerProcessor::loadOptions()
     for (int i = 0; i < numProfiles; ++i)
         if (id == profiles[i].id)
             chosenProfile = i;
-    if (json.hasProperty(detailProperty))
-        parameters.state.setProperty(detailProperty, (bool) json[detailProperty], nullptr);
+    for (const auto& option : { detailProperty, recordProperty })
+        if (json.hasProperty(option))
+            parameters.state.setProperty(option, (bool) json[option], nullptr);
 }
 
 juce::var LoudnalyzerProcessor::getOption(const juce::Identifier& id)
@@ -688,6 +692,7 @@ void LoudnalyzerProcessor::setRecording(bool on)
 {
     player.setRecording(on);
     parameters.state.setProperty(recordProperty, on, nullptr);
+    setOption(recordProperty, on);
     updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 }
 
@@ -780,9 +785,13 @@ void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
     juce::MemoryInputStream in(data, (size_t) juce::jmax(0, size), false);
     if (in.readInt() != stateVersion)
         return;
-    const auto tree = juce::ValueTree::readFromStream(in);
+    auto tree = juce::ValueTree::readFromStream(in);
     if (! tree.hasType(parameters.state.getType()))
         return;
+    // A project from before one of these existed was made without it, and has to sound as it did.
+    for (const auto* id : { glueId, upwardId, peakId, monoId, toneId })
+        if (! tree.getChildWithProperty("id", id).isValid())
+            tree.appendChild(juce::ValueTree("PARAM", { { "id", id }, { "value", 0.0f } }), nullptr);
     parameters.replaceState(tree);
     const auto id = tree[profileProperty].toString();
     chosenProfile = -1;

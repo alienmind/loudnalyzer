@@ -48,7 +48,7 @@ filters and compressors, and corrects its gain. This takes some seconds per song
 half a dB. A song whose rumble is cut away often gets more gain this way.
 
 **Export as split tracks** writes one corrected WAV per track straight from the recorded sound, without
-the silence around it and without an export from the DAW. It needs **Record**: switch it on, then play or
+the silence around it and without an export from the DAW. It needs **Record**, which is on in a new Loudnalyzer: play or
 export the album once in 1 Listen. The files are 24 bit, at the rate of the project, in a new folder.
 
 - **File names** follow a pattern: pick a common one, or write your own with `%n` track number, `%N` number of tracks,
@@ -79,15 +79,18 @@ it back, and its spectrum against the album with the frequencies that the advice
 |---|---|
 | Target | Integrated loudness for every track. A profile fills in target and ceiling |
 | Ceiling | True peak limit, your headroom. A track that would go over is raised less |
-| Peak control | Off by default. For tracks that a few peaks keep short of the target: raises them further and lets the limiter take those peaks off, by 3 dB at most. Tracks that reach the target are not touched. With Upward compression on too, it goes first |
-| Upward compression | Off by default. For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
+| Peak control | For tracks that a few peaks keep short of the target: raises them further and lets the limiter take those peaks off, by 3 dB at most. Tracks that reach the target are not touched. With Upward compression on too, it goes first |
+| Upward compression | For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
 | Low and high cut | 12 dB per octave, the same for the whole album |
 | Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
-| Glue | Off by default. One slow compressor over the whole sound, for the louder half of each song. Not needed when a glue compressor already sits before Loudnalyzer |
-| Mono repair | Off by default. For songs where left and right cancel on a mono speaker: puts part of the sides into the middle, turned so that it cannot cancel, only in the bands that need it. They get a little narrower in stereo |
-| Tone match | Off by default. A small fixed EQ for a song that is darker, brighter or bassier than the rest of the album: 2 dB at most, and only up to the edge of what the others do. From 8 dB on it is taken for style and left alone. Needs 3 songs |
+| Glue | One slow compressor over the whole sound, for the louder half of each song. Switch it off when a glue compressor already sits before Loudnalyzer |
+| Mono repair | For songs where left and right cancel on a mono speaker: puts part of the sides into the middle, turned so that it cannot cancel, only in the bands that need it. They get a little narrower in stereo |
+| Tone match | A small fixed EQ for a song that is darker, brighter or bassier than the rest of the album: 2 dB at most, and only up to the edge of what the others do. From 8 dB on it is taken for style and left alone. Needs 3 songs |
 | Max compression | Multiband and Glue together never turn a band down by more than this. 2 dB by default |
 | Silence below, Shortest gap | What counts as a cut between tracks |
+
+All switches are on in a new Loudnalyzer. Each one only works on songs that need it, except the cuts, Multiband and Glue, which
+work gently on all. A project saved before a switch existed keeps it off, so it sounds as it did.
 
 **Advanced** opens the rest. The defaults are meant to be left alone, and Reset brings them back.
 Max compression and the ceiling hold whatever is set here.
@@ -109,8 +112,7 @@ Max compression and the ceiling hold whatever is set here.
 | Limiter release | 100 ms | How soon the limiter lets go after a peak |
 | Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
 
-Your options are remembered: a new Loudnalyzer starts with the ones you last chose, always in 1 Listen and with
-Record off. A saved project keeps its own.
+Your options are remembered: a new Loudnalyzer starts with the ones you last chose, always in 1 Listen. A saved project keeps its own.
 
 **Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
 and turns to Custom when you change either number.
@@ -133,7 +135,7 @@ should not work. With it, the limiter takes off what was planned. The meter turn
 
 ## Comparing original and corrected
 
-Switch on **Record** above the graph, then play or export the album in 1 Listen. After that choose
+**Record** above the graph is on in a new Loudnalyzer. Play or export the album in 1 Listen. After that choose
 2 Correct the sound and, with the DAW stopped, click any place in the graph to hear it from there. In 1 Listen
 there is no player: that mode never changes the sound.
 
@@ -141,10 +143,10 @@ there is no player: that mode never changes the sound.
   with the settings of this moment, so you can turn a knob and listen.
 - **C Difference** plays only what the correction changes in the sound: B without A. Hear what the compressors take away, and what
   Mono repair or Tone match add. Silence means that only the gain works there. The low and high cut are not part of it.
-- **Match volume** is off: you hear the real difference, volume included. Switch it on to play both equally
-  loud, and hear only what the compression does to the tone. The export does not change.
+- **Match volume** is on: both play equally loud, so you hear only what the correction does to the tone. Switch it off to hear
+  the real difference, volume included. The export does not change.
 - As soon as the DAW plays or exports, the player is silent. It can never end up in your export.
-- Record is off by default. It takes about 1 GB per hour, in a temporary file on your computer, which is
+- Record takes about 1 GB per hour, in a temporary file on your computer, which is
   deleted when you switch it off, press Reset measurement or close the project. Silence takes no room.
 
 ## Recommendations

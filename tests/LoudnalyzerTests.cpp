@@ -131,7 +131,8 @@ namespace
         p.update(true);
     }
 
-    std::unique_ptr<LoudnalyzerProcessor> makePlugin(double rate, int channels = 2)
+    /** Without the options that each have a test of their own, unless asked for: as a new one starts. */
+    std::unique_ptr<LoudnalyzerProcessor> makePlugin(double rate, int channels = 2, bool asNew = false)
     {
         LoudnalyzerProcessor::optionsFile().deleteFile();   // a clean start, whatever was chosen before
         auto p = std::make_unique<LoudnalyzerProcessor>();
@@ -142,6 +143,15 @@ namespace
         p->setBusesLayout(layout);
         p->setRateAndBufferSizeDetails(rate, 1024);
         p->prepareToPlay(rate, 1024);
+        if (! asNew)
+        {
+            for (const auto* id : { LoudnalyzerProcessor::glueId, LoudnalyzerProcessor::upwardId, LoudnalyzerProcessor::peakId, LoudnalyzerProcessor::monoId, LoudnalyzerProcessor::toneId })
+                p->parameters.getParameter(id)->setValueNotifyingHost(0.0f);
+            for (const auto* id : { "record", "detail" })
+                p->parameters.state.setProperty(id, false, nullptr);
+            p->player.setRecording(false);
+            p->player.sameLoudness = false;
+        }
         return p;
     }
 
@@ -583,6 +593,30 @@ namespace
         using P = LoudnalyzerProcessor;
         juce::MemoryBlock project;
         {
+            const auto fresh = makePlugin(48000.0, 2, true);
+            auto all = fresh->player.isRecording() && fresh->player.sameLoudness && fresh->isDetailed();
+            for (const auto* id : { P::edgeId, P::multibandId, P::glueId, P::peakId, P::upwardId, P::monoId, P::toneId })
+                all = all && on(*fresh, id);
+            check(all && ! on(*fresh, P::modeId), "a new plugin has every option on, Record too, and starts in Listen");
+
+            // A project from before Mono repair and Tone match.
+            juce::MemoryBlock old;
+            fresh->getStateInformation(old);
+            juce::MemoryInputStream in(old, false);
+            const auto version = in.readInt();
+            auto tree = juce::ValueTree::readFromStream(in);
+            for (const auto* id : { P::monoId, P::toneId })
+                tree.removeChild(tree.getChildWithProperty("id", id), nullptr);
+            tree.removeProperty("record", nullptr);
+            juce::MemoryOutputStream out;
+            out.writeInt(version);
+            tree.writeToStream(out);
+            out.writeFromInputStream(in, -1);
+            P loaded;
+            loaded.setStateInformation(out.getData(), (int) out.getDataSize());
+            check(! on(loaded, P::monoId) && ! on(loaded, P::toneId) && ! loaded.player.isRecording() && on(loaded, P::glueId), "an old project gets nothing it did not have");
+        }
+        {
             auto p = makePlugin(48000.0);
             p->getStateInformation(project);
             set(*p, P::multibandId, 0.0f);   // as automation does
@@ -593,14 +627,14 @@ namespace
             byHand(*p, "peakMax", 2.0f);
             p->setProfile(2);
             p->setDetailed(true);
-            p->setRecording(true);
+            p->setRecording(false);
         }
         {
             P q;
             check(on(q, P::glueId) && on(q, P::upwardId) && on(q, P::peakId), "a new plugin has the switches chosen last");
             checkNear(q.readSettings().peakMaxDb, 2.0, 0.001, "and the numbers");
             check(q.getProfile() == 2 && q.isDetailed(), "and the profile and the way of drawing");
-            check(! on(q, P::modeId) && ! q.player.isRecording(), "but starts in Listen, with Record off");
+            check(! on(q, P::modeId) && ! q.player.isRecording(), "and Record as it was left, but starts in Listen");
             check(on(q, P::multibandId), "what was not changed by hand is not remembered");
             q.setStateInformation(project.getData(), (int) project.getSize());
             check(! on(q, P::glueId) && ! on(q, P::upwardId) && ! on(q, P::peakId) && q.getProfile() != 2, "a saved project keeps its own");
@@ -617,10 +651,10 @@ namespace
         }
         P::optionsFile().replaceWithText("{ \"glue\": 1, \"target\": 500, \"ceiling\": \"x\", \"lowCut");
         P broken;
-        check(! on(broken, P::glueId), "a damaged file is left out");
-        P::optionsFile().replaceWithText("{ \"glue\": 1, \"target\": 500 }");
+        check(on(broken, P::glueId) && broken.readSettings().targetLufs > -15.0f, "a damaged file is left out");
+        P::optionsFile().replaceWithText("{ \"glue\": 0, \"target\": 500 }");
         P wild;
-        check(on(wild, P::glueId) && wild.readSettings().targetLufs <= -8.0f, "a number out of range stays in range");
+        check(! on(wild, P::glueId) && wild.readSettings().targetLufs <= -8.0f, "a number out of range stays in range");
     }
 
     void testMono()
@@ -1247,7 +1281,8 @@ namespace
         {
             return std::apply([&b](auto... x) { return std::apply([=](auto... y) { return ((std::abs((float) x - (float) y) < 0.001f) && ...); }, b.all()); }, a.all());
         };
-        check(near(p->readSettings(), Settings()), "a new plugin has the defaults");
+        const auto fresh = makePlugin(rate, 2, true);
+        check(near(fresh->readSettings(), Settings()), "a new plugin has the defaults");
         set(*p, "bandTolerance", 8.0f);
         check(p->getView()->album.plan.tracks[2].bands[0].ratio == 1.5f, "with a high tolerance track 3 no longer stands out");
         set(*p, "bandTolerance", 1.0f);
@@ -1305,7 +1340,7 @@ namespace
         auto expected = Settings();
         expected.targetLufs = -20.0f;
         expected.edgeFilters = false;
-        expected.glue = true;
+        expected.upward = expected.peakControl = expected.monoRepair = expected.toneMatch = false;
         check(near(p->readSettings(), expected), "Reset brings back the defaults, and touches nothing else");
     }
 
@@ -1368,7 +1403,7 @@ namespace
         const auto album = makeAlbum(rate);
         auto p = makePlugin(rate);
         play(*p, album, 0, (int) (25.0 * rate));
-        check(! p->playFrom(5.0) && p->player.getFile() == juce::File(), "off by default: no recording, no file, no player");
+        check(! p->playFrom(5.0) && p->player.getFile() == juce::File(), "Record off: no recording, no file, no player");
 
         p->setRecording(true);
         allocations = 0;
@@ -1383,9 +1418,12 @@ namespace
         check(p->player.getProblem() == Player::Problem::none && p->player.getFile().existsAsFile(), "a temporary file, nothing lost");
         const auto firstFile = p->player.getFile();
 
-        // What Correct the sound would give, from another plugin with the same measurements.
+        // What Correct the sound would give, from another plugin with the same measurements, those of the recording too.
+        check(waitFor([&] { const auto v = p->getView(); return std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; }); }), "and its levels measured");
+        juce::MemoryBlock measured;
+        p->getStateInformation(measured);
         auto q = makePlugin(rate);
-        play(*q, album);
+        q->setStateInformation(measured.getData(), (int) measured.getSize());
         set(*q, LoudnalyzerProcessor::modeId, 1.0f);
         const auto exported = play(*q, album);
 
@@ -1549,6 +1587,8 @@ namespace
 
             // The same through the host.
             set(*p, LoudnalyzerProcessor::modeId, 1.0f);
+            // Both need the same gains, so not one before the levels are measured and one after.
+            waitFor([&] { const auto v = p->getView(); return std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; }); });
             const auto exported = play(*p, album);
             const auto latency = p->getLatencySamples();
             const auto view = p->getView();

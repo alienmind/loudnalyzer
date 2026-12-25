@@ -37,7 +37,7 @@ namespace norm
         enum class Problem { none, diskFull, tooSlow };
         Problem getProblem() const { return problem.load(); }
 
-        std::atomic<bool> corrected { true }, sameLoudness { false };
+        std::atomic<bool> corrected { true }, sameLoudness { true };
         /** Instead of the corrected sound, only what it adds to and takes from the original: without its gain, and without
             the low and high cut. */
         std::atomic<bool> difference { false };
