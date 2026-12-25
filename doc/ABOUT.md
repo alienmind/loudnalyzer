@@ -13,9 +13,30 @@ it. Every track keeps its own dynamics.
 [Download](https://github.com/alienmind/loudnalyzer/releases/latest) |
 [Source on GitHub](https://github.com/alienmind/loudnalyzer)
 
-Testing is limited to Windows for now.
+For Windows and macOS. In a DAW it was only tried on Windows so far: the macOS version passes the automatic checks, and nobody
+has used it in a DAW yet.
 
 <iframe src="https://www.youtube-nocookie.com/embed/b2PZzhNrTwg" title="Loudnalyzer in one minute" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
+
+## New in 0.2.0
+
+*25 December 2026*
+
+![The Loudnalyzer window: a click on a time in the advice marks the passage on the timeline](window.png)
+
+- **Closer to the target.** With Record on, the plugin measures each song after its own corrections, once your DAW stops, and
+  sets the gain from that instead of an estimate.
+- **Tone match and Mono repair**: small, capped corrections for a song that stands apart, or that loses sound on a mono speaker.
+- **Hear what changes**: original, corrected, or only the difference, each of them in mono too.
+- **Advice you can click.** A click on a time takes you to that passage. The timeline shows the time in the song and in your DAW.
+- **Clearer advice**, in three parts: to fix, to check by ear, and what the plugin does by itself.
+- **It knows when an album is finished.** Measure your export again and it tells you not to correct it twice.
+- **PDF report**, with your song titles and graphs for each song.
+- **macOS files**, for the first time in a full release.
+
+In a new plugin every option is on, except the detailed timeline. Projects you saved before keep their own switches.
+
+[Download 0.2.0 for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
 
 ## How it works
 
@@ -48,10 +69,10 @@ It is not a mastering suite. It makes small, careful corrections and leaves the 
 
 ## Formats
 
-- **VST3** for Windows.
+- **VST3** for Windows and macOS.
+- **Audio Unit** for macOS. It passes Apple's check, and is not notarized: macOS asks you to allow the installer.
 - **AAX: experimental.** It builds, but it has never run in Pro Tools, and it is not PACE-signed, so
   only Pro Tools Developer can load it.
-- macOS (VST3 and AU) is planned.
 
 From the maker of [DAWCam](/dawcam/index.html), which records your webcam together with the audio of
 your set.
