@@ -16,8 +16,8 @@ input --+--> Analyser --- Frames ----> AlbumMap -> findTracks -> makePlan -> add
 playing works and playing again replaces. Every loudness figure is made from frames: 4 give the
 400 ms block of BS.1770, 30 give the 3 s block of EBU Tech 3342. A frame that was not heard whole
 is dropped. Only finished frames cross threads, so a fast export does not flood the queue (4096
-frames, about 7 minutes). `LoudnalyzerTests --speed` pushes an hour through: 169 times real time in Listen
-and 76 in Correct, no frame lost (Core Ultra 7 258V, built without LTO).
+frames, about 7 minutes). `LoudnalyzerTests --speed` pushes an hour through: 165 times real time in Listen
+and 67 in Correct, no frame lost (Core Ultra 7 258V, built without LTO).
 
 ## Tracks
 
@@ -27,7 +27,8 @@ trims are stored as times, so they survive measuring again.
 
 ## Plan
 
-`makePlan` is a pure function of tracks, settings and trims.
+`makePlan` is a pure function of tracks, settings and what the user chose per song (`SongChoices`: trims, songs that get only the gain,
+and the levels measured from the recording).
 
 - Gain = target - loudness + what filters and compressor take + trim, limited to ceiling - true
   peak, and to Raise at most (+12 dB).
@@ -36,7 +37,8 @@ trims are stored as times, so they survive measuring again.
   worked out from the power of the 100 ms frames sorted by peak, each frame turned down as far as its peak is over. The
   cap is on the plan: filters can move a peak a little, and then the ceiling wins. A long limiter release costs more
   than expected. Upward compression comes after it and gives what is still missing; where the limiter works, it adds nothing.
-- The loss is found by running the compressor on the measured spectrum, second by second.
+- The loss is found by running the compressor on the measured spectrum, second by second. That is an estimate, and it knows nothing about
+  what filters do to a peak. With a recording it is replaced, see Levels from the recording.
 - Bands: the three crossovers go to the emptiest third octave near the usual places, after taking
   out the tilt of the album's average spectrum.
 - Compressor: each band is compared with the median of the album at equal loudness. More than
@@ -51,17 +53,35 @@ trims are stored as times, so they survive measuring again.
   limiter's 5 ms look-ahead. What it wins is worked out from the power of the 100 ms frames sorted by peak, and it is
   set to win no more than what is missing. A release far under 100 ms wins more than planned: 1.2 dB with 10 : 1 and 20 ms.
 
+- Tone match, optional, from 3 songs on: a low shelf, two bells and a high shelf at the crossovers, fixed for the song. Only for a band
+  that is 2 to 8 dB off the median: it goes to that edge of 2 dB, 2 dB at most. Bands more than 45 dB under the song are left
+  alone. The compressor plan works on what is left, so nothing is corrected twice.
+- Mono repair, optional, for bands where the advice finds that left and right cancel. The side of that band goes into the middle, turned by
+  90 degrees against it, so it adds in power and cannot cancel. How much: what gives a mono speaker 3 dB under stereo, as two unrelated sides
+  do, and half the power of the side at most. Under 1 dB of gain it does nothing. The band is turned down by what this adds. It is one
+  setting for the whole song. Narrowing or "bass to mono" would not help: a mono speaker plays only the middle, and that would not change.
+
 The numbers above are defaults. `Source/Advanced.h` is the one table behind their parameters, the
 Advanced panel and `readSettings`; the values themselves are in `Settings`. Fast attack and release make
 the expected loudness less exact, because the plan works with seconds.
 
+## Levels from the recording
+
+All thresholds are set before the gain of the song. So one run over the recording, up to the point where the gain comes, is right for
+every target and ceiling: `measureShaped` returns loudness, true peak, the power by peak and the peak of each second (`Shaped`). `makePlan` uses
+them instead of its estimate when their key matches, a list of everything that shapes the sound of that song. `ShapeMeter`, a thread
+of its own, measures what is missing one song after the other, only while the host is stopped and half a second after the last
+change. So a gain never changes during an export. The results are saved with the project; the recording is not.
+
 ## Chain
 
-Low and high cut, Linkwitz-Riley split with phase compensation, compressor, glue, track gain (50 ms ramp
+Low and high cut, tone match, Linkwitz-Riley split with phase compensation, compressor, mono repair, glue, track gain (50 ms ramp
 at the cut, no ramp when the play head jumps), upward compression, true peak limiter with 5 ms look-ahead. The limiter
 is a safety net, except for what Peak control plans. Latency is
 constant in both modes and in bypass: 5 ms plus 6 samples. The modes are called Listen (measure) and
 Correct the sound (apply) on screen. They crossfade in 20 ms.
+A song that gets only its gain takes the sound from before all filters. For Mono repair the whole sound runs through a pair of all-pass chains that are
+90 degrees apart, so its phase changes, not its level.
 
 ## Player
 
@@ -71,6 +91,8 @@ with 12 dB of headroom, silent seconds left out. For playback the same thread re
 the rate changed, and runs it through two Chains, one passing and one correcting, from 1.5 s before the start
 so the compressors have settled. Both streams go to the audio thread side by side, so A/B is a crossfade.
 `process` calls `render` only in Correct, with the host stopped, not bypassed and not offline; otherwise `cut`.
+A third Chain gives the difference: the same way through the filters, with nothing to do, so that the two cancel where nothing works. The low and
+high cut are in both, or their turned phase would be heard as a difference.
 Closing deletes the file; what a crash leaves is deleted after two days.
 
 While it plays, a second `Analyser` measures what it plays, only for the live meters: its frames never reach the album.
@@ -123,6 +145,11 @@ HTTP status of an error. By hand it goes through `getOwnRequest` and `useOwnAnsw
 The account is in `AlienMind/Loudnalyzer/ai.json` under `%APPDATA%` on Windows, with the key encrypted
 by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not encrypted.
 
+## PDF report
+
+`PdfReport.cpp` has a small writer for text, lines and rectangles, because JUCE has none. It uses the Helvetica that every reader brings, with its
+widths for the line breaks. The marks in the spectrum are `Advice::hz`. Titles are in the report and in Copy all, never in what goes to an AI.
+
 ## Releases
 
 `release.yml` builds and tests each version, and a tag `v*` publishes it. The Windows 7 version is the same code with JUCE 7.
@@ -133,5 +160,5 @@ by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not e
 What the user last chose by hand is also in `options.json`, next to `ai.json`, for the next new plugin: only the
 parameters touched, never the mode or Record. A project that loads overrules all of it.
 
-Parameters, joins, trims, the AI's answer, and the frames zipped (spectrum once a second, all in
+Parameters, joins, trims, songs left alone, measured levels, the AI's answer, and the frames zipped (spectrum once a second, all in
 1/100 dB). 9 KB for the 70 s test album.

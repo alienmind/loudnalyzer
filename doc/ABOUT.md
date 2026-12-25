@@ -34,8 +34,12 @@ Testing is limited to Windows for now.
   that would go over the ceiling is raised less.
 - Optional gentle 4 band compression, at most 2 dB per band by default. The bands are found from the
   album, and a track gets more of it where it stands out from the others.
+- Optional repairs, off by default and small: Tone match for a song that is darker or brighter than the others, Mono repair
+  for what gets lost on a mono speaker, and Peak control for songs that a few peaks keep too quiet.
+- Compare original and corrected in the plugin, and hear only what was changed.
 - Recommendations worked out from the measurements: which peaks hold a track back, which band is too
   strong or too weak against the rest of the album, mono and balance problems.
+- A PDF report with a table and graphs for each song.
 - Stereo field, levels, spectrum, spectrogram and loudness history, to see what the numbers mean.
 - Optional AI engineer, with your own API key. It gets the measurements only, never audio or names,
   and only when you press the button. It gives advice and changes nothing.

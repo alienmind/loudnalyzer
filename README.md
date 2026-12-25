@@ -12,7 +12,7 @@ Put it last on the master channel and play the album once. It finds the tracks, 
 each one **one fixed gain**, changed only in the silence between tracks. Compression is gentle and capped,
 and you can compare original and corrected at the same volume.
 
-It is not a full mastering suite: there is no EQ, and it does not take part in the loudness war. Start
+It is not a full mastering suite: there is no EQ to turn by hand, and it does not take part in the loudness war. Start
 from mixes you already like.
 
 Status: 0.2.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
@@ -36,7 +36,16 @@ When you export, turn off Normalize in the DAW: it would change the levels again
 the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press
 **Reset measurement** and listen again. It forgets everything measured and keeps your options.
 
-If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
+Right-click a track in the table for more:
+
+- **Join with next track**: when a song has a long silence inside, it shows up as two tracks.
+- **Type the title**: the table, Copy all, the PDF and the split files use it. A double click on a title edits it.
+- **Only the gain for this track**: no filters, compression, repair or tone match. For the interlude that is meant to sound
+  different.
+
+With **Record** on, the gains are exact: once the DAW stops, the plugin measures each recorded song as it leaves the
+filters and compressors, and corrects its gain. This takes some seconds per song. Without a recording the gains are estimates, usually within
+half a dB. A song whose rumble is cut away often gets more gain this way.
 
 **Export as split tracks** writes one corrected WAV per track straight from the recorded sound, without
 the silence around it and without an export from the DAW. It needs **Record**: switch it on, then play or
@@ -63,6 +72,9 @@ at the same rate and bit depth. Nothing is overwritten. The panel shows the loud
 **Copy all** puts everything on the clipboard: the table, all recommendations of every track, and what the AI engineer says
 about the whole album. It pastes into a spreadsheet.
 
+**PDF report** saves the same to read, print or send, with a page part for each track: its loudness over time with the peaks that hold
+it back, and its spectrum against the album with the frequencies that the advice is about.
+
 | Control | What it does |
 |---|---|
 | Target | Integrated loudness for every track. A profile fills in target and ceiling |
@@ -72,6 +84,8 @@ about the whole album. It pastes into a spreadsheet.
 | Low and high cut | 12 dB per octave, the same for the whole album |
 | Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
 | Glue | Off by default. One slow compressor over the whole sound, for the louder half of each song. Not needed when a glue compressor already sits before Loudnalyzer |
+| Mono repair | Off by default. For songs where left and right cancel on a mono speaker: puts part of the sides into the middle, turned so that it cannot cancel, only in the bands that need it. They get a little narrower in stereo |
+| Tone match | Off by default. A small fixed EQ for a song that is darker, brighter or bassier than the rest of the album: 2 dB at most, and only up to the edge of what the others do. From 8 dB on it is taken for style and left alone. Needs 3 songs |
 | Max compression | Multiband and Glue together never turn a band down by more than this. 2 dB by default |
 | Silence below, Shortest gap | What counts as a cut between tracks |
 
@@ -90,6 +104,7 @@ Max compression and the ceiling hold whatever is set here.
 | Take off peaks at most | 3 dB | Peak control. More than this can be heard |
 | Upward: Lift at most, Ratio | 3 dB, 2 : 1 | Counted down from the ceiling. A higher ratio makes the track denser |
 | Upward: Release | 150 ms | How soon the lift is back after a peak |
+| Tone match: Change at most | 2 dB | For each of the four bands |
 | Raise at most | 12 dB | Beyond this the mix is the better place |
 | Limiter release | 100 ms | How soon the limiter lets go after a peak |
 | Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
@@ -124,6 +139,8 @@ there is no player: that mode never changes the sound.
 
 - **A Original** and **B Corrected** change at once, at the same place. B is what an export would give
   with the settings of this moment, so you can turn a knob and listen.
+- **C Difference** plays only what the correction changes in the sound: B without A. Hear what the compressors take away, and what
+  Mono repair or Tone match add. Silence means that only the gain works there. The low and high cut are not part of it.
 - **Match volume** is off: you hear the real difference, volume included. Switch it on to play both equally
   loud, and hear only what the compression does to the tone. The export does not change.
 - As soon as the DAW plays or exports, the player is silent. It can never end up in your export.
@@ -177,12 +194,8 @@ the answer back. The plugin sends nothing.
 
 Plans, not promises. Each one off by default, with a cap, and to be heard in A/B:
 
-1. **More exact levels**: measure the corrected sound from the recording, then fine-tune the gain.
-2. **Leave a song alone**: a switch per song for only the gain, for the interlude that is meant to sound different.
-3. **Mono repair**: bring back what cancels on a mono speaker, only in the band where it happens.
-4. **Tone match**: a small, wide EQ per song, for the one that is duller or boomier than the rest of the album.
-5. **Reference**: a finished album next to yours, as a picture.
-6. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
+1. **Reference**: a finished album next to yours, as a picture.
+2. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
 
 Not planned: saturation, widening, or making things as loud as possible. Details are in [doc/TODO.md](doc/TODO.md).
 
@@ -258,6 +271,7 @@ release with installers and zips; a tag with a suffix, like `v0.2.0-beta1`, is a
 [installer/README.md](installer/README.md).
 
 `LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window,
+`LoudnalyzerTests --report report.pdf` writes a report,
 and `LoudnalyzerTests --speed` measures how fast an export can go.
 
 How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).
