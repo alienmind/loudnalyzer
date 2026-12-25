@@ -216,7 +216,7 @@ jobs:
 
           See the [README](https://github.com/$GITHUB_REPOSITORY#readme).
           EOF
-          # A tag with a suffix (v0.1.0-beta1) is a pre-release, so it never becomes "Latest".
+          # A tag with a suffix (v0.2.0-beta1) is a pre-release, so it never becomes "Latest".
           PRE=""
           case "$VERSION" in *-*) PRE="--prerelease" ;; esac
           gh release create "$VERSION" dist/* $PRE --repo "$GITHUB_REPOSITORY" --title "Loudnalyzer $VERSION" --notes-file notes.md

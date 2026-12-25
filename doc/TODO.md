@@ -2,7 +2,7 @@
 
 ## First
 
-- Try beta4 in Live: the window follows the track during an export with Record on; Upward compression, A against B on
+- Try v0.1.0 in Live: the window follows the track during an export with Record on; Upward compression, A against B on
   a track that falls short; Export as split tracks. The stereo hints were seen there on a real album. Then an export in Correct the sound, saving and
   reopening the set, and that the space bar still starts Live.
 - Peak control in Live, on the real album: A against B with Match volume on songs 1, 2, 3, 5 and 6. Do hits lose punch? Does
@@ -11,8 +11,8 @@
   Live on Windows: click to play while stopped, A/B, and silence as soon as Live plays.
 - Ask AI engineer in Live with a whole album: time it now that it asks for short thinking, and judge the answers. Seen
   so far: the key is accepted. Two tracks, outside the plugin: gemini-4-neon 14.5 s (29.5 s before), gemini-4-helium 4 s.
-- Run the AU and VST3 on a Mac. macOS is off in CI for now, except when started by hand: no runner was free for beta4.
-  beta4 is the last release with macOS files. The site and README must say so when the next one is out.
+- Run the AU and VST3 on a Mac. macOS is off in CI for now, except when started by hand: GitHub often has no runner
+  free. So v0.1.0 has no macOS files: the site and README must say so.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs

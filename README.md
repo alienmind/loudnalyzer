@@ -176,7 +176,7 @@ Not planned: saturation, widening, or making things as loud as possible. Details
 
 ## If the DAW does not find it (Windows)
 
-Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/download/v0.1.0-beta4/loudnalyzer-diagnose.cmd)
+Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/latest/download/loudnalyzer-diagnose.cmd)
 and double click it. It checks whether the plugin is in the right folder, is the right version, and
 loads on this computer, and looks at what FL Studio found. It writes `Loudnalyzer-report.txt` to the
 desktop. It changes nothing and sends nothing. The report names the other VST3 plugins and holds no
@@ -233,7 +233,7 @@ For a release add `-DLOUDNALYZER_LTO=ON`: smaller and faster code, but links tak
 
 GitHub builds and tests Windows on every push to `main`. macOS only when the workflow is started by hand,
 for now, so new releases have no macOS files. Pushing a tag `v*` also makes a
-release with installers and zips; a tag with a suffix, like `v0.1.0-beta1`, is a pre-release. See
+release with installers and zips; a tag with a suffix, like `v0.2.0-beta1`, is a pre-release. See
 [installer/README.md](installer/README.md).
 
 `LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window,
