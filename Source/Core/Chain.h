@@ -6,7 +6,7 @@
 namespace norm
 {
     /** Audio thread: low and high cut, 4 band compressor, one fixed gain per track, an
-        optional glue compressor, and a true peak limiter as a safety net. No locks and no allocation after prepare(). */
+        optional glue compressor, optional upward compression, and a true peak limiter as a safety net. No locks and no allocation after prepare(). */
     class Chain
     {
     public:
@@ -21,6 +21,8 @@ namespace norm
         float takeLimiterReduction() { return limiterReduction.exchange(0.0f); }
         float getBandReduction(int band) const { return bandReduction[(size_t) band].load(); }
         float getGlueReduction() const { return glueReduction.load(); }
+        /** What upward compression adds right now, in dB. */
+        float getLift() const { return lift.load(); }
 
     private:
         static constexpr int maxChunk = 16;   // gains are worked out once per chunk
@@ -66,18 +68,30 @@ namespace norm
         float trackGain = 1.0f, trackGainTarget = 1.0f, trackGainStep = 0.0f;
         double nextSeconds = -1.0;
 
-        // Limiter: smallest gain over a window, then averaged, so the gain is already down when
-        // the peak leaves the delay line.
-        int look = 0;
-        struct Entry { juce::int64 time; float gain; };
-        std::vector<Entry> minimum;           // ring, gains rising from head to tail
-        size_t minimumHead = 0, minimumSize = 0;
-        std::vector<float> average;
-        int averagePos = 0;
-        double averageSum = 0;
-        float held = 1.0f, limiterRelease = 0;
-        juce::int64 clock = 0;
-        std::atomic<float> limiterReduction { 0.0f };
+        /** Smallest gain over a window, then averaged, so the gain is already down when the peak leaves
+            the delay line. */
+        class LookAhead
+        {
+        public:
+            void prepare(int look);
+            void reset();
+            /** wanted: the most this sample may get. top: where the gain goes back to, at this speed. */
+            float next(float wanted, float top, float speed);
+
+        private:
+            int look = 0;
+            struct Entry { juce::int64 time; float gain; };
+            std::vector<Entry> minimum;       // ring, gains rising from head to tail
+            size_t minimumHead = 0, minimumSize = 0;
+            std::vector<float> average;
+            int averagePos = 0;
+            double averageSum = 0;
+            float held = 1.0f;
+            juce::int64 clock = 0;
+        };
+        LookAhead limiter, upward;
+        float limiterRelease = 0, upwardRelease = 0, upwardReleaseMs = 0;
+        std::atomic<float> limiterReduction { 0.0f }, lift { 0.0f };
 
         float mix = 0.0f, mixStep = 0.0f;     // 0 dry, 1 processed
     };

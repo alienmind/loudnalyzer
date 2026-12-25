@@ -118,7 +118,7 @@ jobs:
       - name: Package
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}-vst3.zip"
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3", "tools/loudnalyzer-diagnose.cmd" -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}-vst3.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -207,7 +207,7 @@ jobs:
           - **VST3**: or unzip and copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
           - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
           - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit-vst3.zip\` or \`-32bit-\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet. Install only one version on a computer.
-          - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` and send the report it puts on your desktop. It changes and sends nothing.
+          - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the Windows 7 ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
 
           **macOS**
           - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`. Not signed or notarized: open it once, then allow it in System Settings > Privacy & Security.

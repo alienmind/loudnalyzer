@@ -8,7 +8,7 @@ using namespace norm;
 namespace
 {
     constexpr int stateVersion = 1;
-    const juce::Identifier profileProperty { "profile" };
+    const juce::Identifier profileProperty { "profile" }, detailProperty { "detail" }, recordProperty { "record" };
 
     /** Tells whether two plans are about the same music. Coarse, so that a reload matches. */
     juce::String describe(const AlbumPlan& album)
@@ -41,7 +41,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::create
                                                             juce::StringArray { "Listen", "Correct the sound" }, 0));
     layout.add(makeFloat(targetId, "Target loudness", -30.0f, -8.0f, 0.1f, d.targetLufs, "LUFS"));
     layout.add(makeFloat(ceilingId, "True peak ceiling", -6.0f, 0.0f, 0.1f, d.ceilingDb, "dBTP"));
-    layout.add(makeBool(equalId, "Equal tracks", d.equalTracks));
     layout.add(makeBool(edgeId, "Low and high cut", d.edgeFilters));
     layout.add(makeFloat(lowCutId, "Low cut", 10.0f, 80.0f, 1.0f, d.lowCutHz, "Hz"));
     layout.add(makeFloat(highCutId, "High cut", 10000.0f, 20000.0f, 100.0f, d.highCutHz, "Hz"));
@@ -50,6 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout LoudnalyzerProcessor::create
     layout.add(makeFloat(silenceId, "Silence below", -80.0f, -30.0f, 1.0f, d.silenceLufs, "LUFS"));
     layout.add(makeFloat(gapId, "Shortest gap", 0.2f, 10.0f, 0.1f, d.minGapSeconds, "s"));
     layout.add(makeBool(glueId, "Glue", d.glue));
+    layout.add(makeBool(upwardId, "Upward compression", d.upward));   // "equalTracks" was a switch in the betas: do not use that id again
     for (const auto& a : advancedParameters)
     {
         juce::NormalisableRange<float> range(a.from, a.to, a.step);
@@ -94,13 +94,13 @@ Settings LoudnalyzerProcessor::readSettings() const
     Settings s;
     s.targetLufs = get(targetId);
     s.ceilingDb = get(ceilingId);
-    s.equalTracks = get(equalId) >= 0.5f;
     s.edgeFilters = get(edgeId) >= 0.5f;
     s.lowCutHz = get(lowCutId);
     s.highCutHz = get(highCutId);
     s.multiband = get(multibandId) >= 0.5f;
     s.maxCompressionDb = get(compressionId);
     s.glue = get(glueId) >= 0.5f;
+    s.upward = get(upwardId) >= 0.5f;
     s.silenceLufs = get(silenceId);
     s.minGapSeconds = get(gapId);
     for (const auto& a : advancedParameters)
@@ -114,6 +114,7 @@ void LoudnalyzerProcessor::prepareToPlay(double sampleRate, int)
     analyser.prepare(sampleRate, getMainBusNumInputChannels());
     chain.prepare(sampleRate, getMainBusNumInputChannels());
     scope.prepare(sampleRate);
+    player.prepare(sampleRate, getMainBusNumInputChannels());
     setLatencySamples(chain.getLatency());
 }
 
@@ -161,9 +162,17 @@ void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypass
     if (! measuring)
         analyser.interrupt();
     else if (! applying)
+    {
         analyser.push(buffer.getArrayOfReadPointers(), channels, samples, position, false);
+        player.capture(buffer.getArrayOfReadPointers(), channels, samples, position);
+    }
 
     chain.process(buffer.getArrayOfWritePointers(), channels, samples, seconds, planForAudio.read(), applying);
+    // Nothing of the player may ever reach a recording or an export, and Listen changes nothing at all.
+    if (playing || ! applying || isNonRealtime())
+        player.cut();
+    else
+        player.render(buffer.getArrayOfWritePointers(), channels, samples);
     scope.push(buffer.getArrayOfReadPointers(), channels, samples);
 
     if (measuring && applying)
@@ -222,6 +231,8 @@ void LoudnalyzerProcessor::update(bool force)
     next->album = makePlan(input.findTracks(settings, joins), settings, trims, listening ? lastInputSeconds : -1.0);
     next->listening = listening;
     planForAudio.write(next->album.plan);
+    const auto heard = next->album.plan.trackAt(player.getSeconds());
+    player.setPlan(next->album.plan, heard < 0 ? 0.0f : next->album.tracks[(size_t) heard].expectedLufs - next->album.tracks[(size_t) heard].stats.lufs);
 
     for (const auto& t : next->album.tracks)
     {
@@ -259,6 +270,7 @@ void LoudnalyzerProcessor::clearAlbum()
     const juce::ScopedLock sl(albumLock);
     Frame f;
     while (analyser.pop(f)) {}
+    player.clear();
     input.clear();
     output.clear();
     joins.clear();
@@ -313,6 +325,7 @@ void LoudnalyzerProcessor::askEngineer()
     }
 
     setError({});
+    askedAt = juce::Time::getMillisecondCounter();
     asking = true;
     engineer.ask(account, ai::systemPrompt(), ai::makeFacts(v->album, readSettings()),
                  [this, numTracks, about = describe(v->album)](const juce::String& reply, const juce::String& error)
@@ -334,6 +347,12 @@ void LoudnalyzerProcessor::askEngineer()
         update(true);
         asking = false;
     });
+}
+
+void LoudnalyzerProcessor::stopAsking()
+{
+    engineer.stop();
+    asking = false;
 }
 
 juce::String LoudnalyzerProcessor::getReport() const
@@ -384,6 +403,43 @@ int LoudnalyzerProcessor::getProfile() const
     return matchProfile(chosenProfile, parameters.getRawParameterValue(targetId)->load(), parameters.getRawParameterValue(ceilingId)->load());
 }
 
+void LoudnalyzerProcessor::setDetailed(bool on)
+{
+    parameters.state.setProperty(detailProperty, on, nullptr);
+    updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
+}
+
+bool LoudnalyzerProcessor::isDetailed() const { return parameters.state.getProperty(detailProperty, false); }
+
+void LoudnalyzerProcessor::setRecording(bool on)
+{
+    player.setRecording(on);
+    parameters.state.setProperty(recordProperty, on, nullptr);
+    updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
+}
+
+bool LoudnalyzerProcessor::canExportTracks() const
+{
+    const auto v = getView();
+    return ! v->listening && ! player.isBusy()
+        && std::any_of(v->album.tracks.begin(), v->album.tracks.end(), [this](const Proposal& t) { return player.hasAll(t.stats.start, t.stats.end); });
+}
+
+bool LoudnalyzerProcessor::playFrom(double seconds)
+{
+    const auto v = getView();
+    const auto track = v->album.plan.trackAt(seconds);
+    if (track < 0 || live.playing || mode->load() < 0.5f)
+        return false;
+    const auto& t = v->album.tracks[(size_t) track];
+    seconds = juce::jlimit(t.stats.start, t.stats.end, seconds);
+    if (! player.has(seconds))
+        return false;
+    player.setPlan(v->album.plan, t.expectedLufs - t.stats.lufs);
+    player.play(seconds, t.stats.end + 0.3);
+    return true;
+}
+
 void LoudnalyzerProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
     const juce::ScopedLock sl(albumLock);
@@ -409,6 +465,7 @@ void LoudnalyzerProcessor::getStateInformation(juce::MemoryBlock& dest)
     juce::GZIPCompressorOutputStream zip(out);
     input.save(zip);
     output.save(zip);
+    input.saveCross(zip);
 }
 
 void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
@@ -425,6 +482,8 @@ void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
     for (int i = 0; i < numProfiles; ++i)
         if (id == profiles[i].id)
             chosenProfile = i;
+
+    player.setRecording(tree.getProperty(recordProperty, false));
 
     const juce::ScopedLock sl(albumLock);
     joins.clear();
@@ -443,6 +502,8 @@ void LoudnalyzerProcessor::setStateInformation(const void* data, int size)
     juce::GZIPDecompressorInputStream zip(in);
     if (! input.load(zip) || ! output.load(zip))
         output.clear();
+    else
+        input.loadCross(zip);
     update(true);
 }
 

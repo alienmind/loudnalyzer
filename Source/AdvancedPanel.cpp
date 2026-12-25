@@ -50,7 +50,7 @@ void AdvancedPanel::reset()
     }
 }
 
-juce::Rectangle<int> AdvancedPanel::getCard() const { return getLocalBounds().withSizeKeepingCentre(880, 460); }
+juce::Rectangle<int> AdvancedPanel::getCard() const { return getLocalBounds().withSizeKeepingCentre(880, 560); }
 
 void AdvancedPanel::paint(juce::Graphics& g)
 {

@@ -12,11 +12,12 @@ input --+--> Analyser --- Frames ----> AlbumMap -> findTracks -> makePlan -> add
 ## Measuring
 
 `Analyser` turns audio into a `Frame` every 100 ms: K-weighted power, true peak, stereo sums and
-31 third octaves. Frames are aligned to the host timeline and stored by position, so any order of
+31 third octaves, each also as left times right, for the correlation per band. Frames are aligned to the host timeline and stored by position, so any order of
 playing works and playing again replaces. Every loudness figure is made from frames: 4 give the
 400 ms block of BS.1770, 30 give the 3 s block of EBU Tech 3342. A frame that was not heard whole
 is dropped. Only finished frames cross threads, so a fast export does not flood the queue (4096
-frames, about 7 minutes).
+frames, about 7 minutes). `LoudnalyzerTests --speed` pushes an hour through: 169 times real time in Listen
+and 76 in Correct, no frame lost (Core Ultra 7 258V, built without LTO).
 
 ## Tracks
 
@@ -40,6 +41,11 @@ trims are stored as times, so they survive measuring again.
   level taken above 100 Hz with one time constant of 300 ms. It gets what the deepest band leaves of
   Max compression, so the two together keep the promise. Its loss is part of the loss above.
 
+- Upward compression, optional, only for tracks that stay short of the target: adds (ceiling - peak) * (1 - 1 / ratio),
+  3 dB at most, to each sample by its true peak after the gain. So it can never reach the ceiling. It shares the
+  limiter's 5 ms look-ahead. What it wins is worked out from the power of the 100 ms frames sorted by peak, and it is
+  set to win no more than what is missing. A release far under 100 ms wins more than planned: 1.2 dB with 10 : 1 and 20 ms.
+
 The numbers above are defaults. `Source/Advanced.h` is the one table behind their parameters, the
 Advanced panel and `readSettings`; the values themselves are in `Settings`. Fast attack and release make
 the expected loudness less exact, because the plan works with seconds.
@@ -47,11 +53,27 @@ the expected loudness less exact, because the plan works with seconds.
 ## Chain
 
 Low and high cut, Linkwitz-Riley split with phase compensation, compressor, glue, track gain (50 ms ramp
-at the cut, no ramp when the play head jumps), true peak limiter with 5 ms look-ahead. Latency is
+at the cut, no ramp when the play head jumps), upward compression, true peak limiter with 5 ms look-ahead. Latency is
 constant in both modes and in bypass: 5 ms plus 6 samples. The modes are called Listen (measure) and
 Correct the sound (apply) on screen. They crossfade in 20 ms.
 
-## Split into songs
+## Player
+
+`Core/Player` is off until Record is on. In Listen the audio thread queues the input (8192 blocks of 256
+samples). The player's own thread writes it to a temporary file, one chunk per second of the timeline, 24 bit
+with 12 dB of headroom, silent seconds left out. For playback the same thread reads the file, resamples when
+the rate changed, and runs it through two Chains, one passing and one correcting, from 1.5 s before the start
+so the compressors have settled. Both streams go to the audio thread side by side, so A/B is a crossfade.
+`process` calls `render` only in Correct, with the host stopped, not bypassed and not offline; otherwise `cut`.
+Closing deletes the file; what a crash leaves is deleted after two days.
+
+## Export as split tracks
+
+`exportRecorded` reads the recording through `Player::readSecond` and runs each song through a new Chain from
+1.5 s before its start, so the file is what an export would give. Only songs recorded from start to end. When
+the recording changes meanwhile (`getChanges`) it stops and removes its folder.
+
+A file dropped on the window takes another way:
 
 `Core/Splitter` measures the file with the same `Analyser`, then finds where it starts on the timeline
 by correlating its loudness with that of the album (first per second, then per 100 ms). A score over 0.8

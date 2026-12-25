@@ -28,18 +28,25 @@ namespace norm
     inline double thirdCentre(int i)    { return 1000.0 * std::pow(2.0, (i - 17) / 3.0); }
     inline double thirdUpperEdge(int i) { return thirdCentre(i) * std::pow(2.0, 1.0 / 6.0); }
 
+    /** Equal loudness contour, 80 phon (ISO 226:2003), dB against 1 kHz: how loud a tone in each third octave
+        must be to sound as loud as one at 1 kHz. The standard stops at 12.5 kHz, two bands before ours. */
+    constexpr std::array<float, 29> equalLoudnessDb {
+        39.0f, 34.2f, 29.6f, 25.3f, 21.7f, 18.3f, 15.2f, 12.5f, 10.1f, 7.8f,
+        5.9f, 4.3f, 2.9f, 1.7f, 0.8f, 0.2f, -0.3f, 0.0f, 2.5f, 3.7f,
+        0.6f, -2.1f, -2.9f, -1.7f, 1.6f, 6.8f, 11.4f, 11.7f, 5.4f };
+
     /** What the user asked for. Read from the parameters by the analysis thread. */
     struct Settings
     {
         float targetLufs = -14.0f;
         float ceilingDb = -1.0f;        // dBTP
-        bool equalTracks = false;       // lower the target until every track reaches it
         bool edgeFilters = true;
         float lowCutHz = 25.0f;
         float highCutHz = 18000.0f;
         bool multiband = true;
         float maxCompressionDb = 2.0f;  // per band, glue included
         bool glue = false;              // one more slow compressor over all bands together
+        bool upward = false;            // lifts what lies under the peaks of tracks that stay short of the target
         float silenceLufs = -60.0f;
         float minGapSeconds = 1.0f;
 
@@ -54,16 +61,17 @@ namespace norm
         float gluePercent = 50.0f;        // the part of the song over the threshold
         float glueMs = 300.0f;
         float glueLowCutHz = 100.0f;      // the glue compressor does not listen to the bass below this
+        float upwardMaxDb = 3.0f, upwardRatio = 2.0f, upwardReleaseMs = 150.0f;
         float maxGainDb = 12.0f;          // beyond this the mix needs attention, not a plugin
         float limiterReleaseMs = 100.0f;
         float splitSilenceSeconds = 0.1f;
 
         auto all() const
         {
-            return std::tie(targetLufs, ceilingDb, equalTracks, edgeFilters, lowCutHz, highCutHz, multiband, maxCompressionDb, glue,
+            return std::tie(targetLufs, ceilingDb, edgeFilters, lowCutHz, highCutHz, multiband, maxCompressionDb, glue,
                             silenceLufs, minGapSeconds, bandToleranceDb, bandSharePercent, bandOverRatio, bandPeakRatio, bandLoudPercent,
                             bandAttackMs, bandReleaseMs, glueRatio, gluePercent, glueMs, glueLowCutHz, maxGainDb, limiterReleaseMs,
-                            splitSilenceSeconds);
+                            splitSilenceSeconds, upward, upwardMaxDb, upwardRatio, upwardReleaseMs);
         }
         bool operator==(const Settings& o) const { return all() == o.all(); }
         bool operator!=(const Settings& o) const { return ! (*this == o); }
@@ -81,7 +89,14 @@ namespace norm
         float gainDb = 0.0f;
         std::array<BandPlan, numBands> bands {};
         float glueThresholdDb = 0.0f;   // before the gain, like those of the bands
+        float liftDb = 0.0f;            // upward compression: the most it adds, 0 is off
     };
+
+    /** Upward compression: what is added to a peak, in dB. It works down from the ceiling and never reaches it. */
+    inline float upwardLiftDb(float peakDb, float ceilingDb, float ratio, float mostDb)
+    {
+        return juce::jlimit(0.0f, mostDb, (ceilingDb - peakDb) * (1.0f - 1.0f / ratio));
+    }
 
     /** Everything the audio thread needs, as plain data so it can cross threads by copy. */
     struct Plan
@@ -94,6 +109,7 @@ namespace norm
         float maxCompressionDb = 2.0f, ceilingDb = -1.0f;
         float bandAttackMs = 30.0f, bandReleaseMs = 250.0f, limiterReleaseMs = 100.0f;
         float glueRatio = 2.0f, glueMs = 300.0f, glueLowCutHz = 100.0f;
+        float upwardRatio = 2.0f, upwardReleaseMs = 150.0f;
 
         int trackAt(double seconds) const
         {

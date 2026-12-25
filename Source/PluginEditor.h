@@ -4,7 +4,6 @@
 #include "PluginProcessor.h"
 #include "Panels.h"
 #include "AdvancedPanel.h"
-#include "HelpPanel.h"
 #include "SplitPanel.h"
 #include "Theme.h"
 
@@ -12,14 +11,48 @@
 class AlbumOverview : public juce::Component, public juce::SettableTooltipClient
 {
 public:
+    AlbumOverview();
     void update(std::shared_ptr<const AlbumView>, double playSeconds, float target, int selected);
     void paint(juce::Graphics&) override;
+    void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
-    std::function<void(int)> onSelect;
+    /** A click: the track and the place on the timeline. */
+    std::function<void(int, double)> onClick;
+
+    struct PlayerState
+    {
+        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true;
+        double seconds = -1.0;
+        juce::String info;
+        bool operator==(const PlayerState& o) const
+        {
+            return std::tie(recording, shown, playing, canPlay, corrected, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.seconds, o.info);
+        }
+    };
+    void setPlayer(const PlayerState&);
+
+    /** The part of the timeline to draw, in seconds: from the first song to the last. However long
+        the transport runs on in silence, the songs keep their size. */
+    static juce::Range<double> songRange(const AlbumView&);
+
+    /** On: every pixel, with peaks, average and scales. Off: the bars of the logo. */
+    juce::ToggleButton detailToggle { "Detail" };
+
+    juce::ToggleButton recordToggle { "Record" }, sameToggle { "Match volume" };
+    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" };
 
 private:
     static constexpr float edge = 14.0f;
-    double length() const;
+    juce::Rectangle<float> plotArea() const;
+    void paintBars(juce::Graphics&, juce::Rectangle<float>) const;
+    void paintDetail(juce::Graphics&, juce::Rectangle<float>) const;
+    float xOf(double time) const;
+    double timeAt(float x) const;
+    float yOf(float db) const;
+    float strengthOf(int track) const { return track == selected ? 1.0f : 0.5f; }
+    juce::Range<double> shown { 0.0, 60.0 };
+    PlayerState player;
+    juce::Rectangle<int> infoArea;
     std::shared_ptr<const AlbumView> view;
     double seconds = -1.0;
     float targetLufs = -14.0f;
@@ -27,9 +60,11 @@ private:
 };
 
 /** Average spectrum of the album against the selected track, with the bands. */
-class SpectrumPanel : public juce::Component
+class SpectrumPanel : public juce::Component,
+                      public juce::SettableTooltipClient
 {
 public:
+    SpectrumPanel();
     void update(std::shared_ptr<const AlbumView>, int selected, bool multiband, const LoudnalyzerProcessor&);
     void paint(juce::Graphics&) override;
 
@@ -56,9 +91,10 @@ private:
     void loadModels();
 
     ai::AccountStore store;
-    juce::Label urlLabel { {}, "API address" }, keyLabel { {}, "API key" }, modelLabel { {}, "Model" }, status;
+    juce::Label serviceLabel { {}, "Service" }, urlLabel { {}, "API address" }, keyLabel { {}, "API key" }, modelLabel { {}, "Model" }, status;
     juce::TextEditor url, key;
-    juce::ComboBox model;
+    juce::ComboBox service, model;
+    void showService();
     juce::TextButton listButton { "List models" }, saveButton { "Save" }, cancelButton { "Cancel" };
     ai::Client client;
 };
@@ -80,9 +116,11 @@ public:
 
     /** 0 spectrum, 1 spectrogram, 2 history. */
     void showDetail(int);
-    void showHelp(int page) { help.open(page); }
     void showAdvanced() { advanced.open(); }
+    void showAiSettings() { aiSettings.open(); }
+    int getSelectedTrack() const { return selected; }
     void showSplit(const juce::StringArray& paths) { splitPanel.split(paths); }
+    void showExport(const juce::File& folder) { splitPanel.exportTo(folder); }
 
     bool isInterestedInFileDrag(const juce::StringArray& paths) override { return SplitPanel::canRead(paths); }
     void filesDropped(const juce::StringArray& paths, int, int) override { splitPanel.split(paths); }
@@ -102,6 +140,8 @@ private:
     void setParameter(const char* id, float value);
     juce::String statusText() const;
     juce::String modeText() const;
+    void updatePlayer();
+    void followListening();
     void showAdvice();
     bool hasNotes(int track) const;
 
@@ -109,9 +149,11 @@ private:
     ui::Look look;
     std::shared_ptr<const AlbumView> view;
     int selected = 0;
+    int followed = -1;   // the track that is being measured, to show it when it starts
 
-    ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" }, splitButton { 3, "Split into songs" };
-    juce::TextButton clearButton { "Clear" }, copyButton { "Copy table" }, helpButton { "?" }, advancedButton { "Advanced" };
+    ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" };
+    juce::TextButton splitButton { "Export as split tracks" };
+    juce::TextButton clearButton { "Clear" }, copyButton { "Copy table" }, advancedButton { "Advanced" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -121,7 +163,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     Knob target, ceiling, lowCut, highCut, compression, silence, gap;
-    juce::ToggleButton equalToggle { "Equal tracks" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
+    juce::ToggleButton upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
 
     AlbumOverview overview;
@@ -135,7 +177,6 @@ private:
     juce::TextEditor adviceText;
     juce::String shownAdvice;
     AiSettingsPanel aiSettings;
-    HelpPanel help;
     SplitPanel splitPanel { processor };
     AdvancedPanel advanced { processor.parameters };
     juce::Rectangle<int> logoArea, stepArea, modeArea, targetCard, soundCard, findCard, tableCard, statusArea, meterArea, adviceCard;

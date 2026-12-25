@@ -16,6 +16,8 @@ namespace norm
         float peak = 0.0f;         // true peak, linear
         float ll = 0.0f, rr = 0.0f, lr = 0.0f;
         std::array<float, numThirds> thirds {};   // mean square per third octave, averaged over the channels
+        std::array<float, numThirds> cross {};    // the same of left times right: divided by thirds it is the correlation
+        bool crossKnown = false;                  // not in projects saved before it existed
     };
 
     /** Audio thread: turns blocks into Frames and queues them. Any other single thread pops.
@@ -64,7 +66,8 @@ namespace norm
 
         std::unique_ptr<juce::dsp::FFT> fft;
         int ringPos = 0;
-        std::vector<float> window, fftData;
+        std::vector<float> window;
+        std::array<std::vector<float>, 2> fftData;
         double fftScale = 1.0;
         struct Slice { double fromBin, toBin; };
         std::array<Slice, numThirds> slices {};

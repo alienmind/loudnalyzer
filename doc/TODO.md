@@ -2,15 +2,32 @@
 
 ## First
 
-- Try it in Live: load, Listen to an album, Correct the sound, export, save and reopen the set. Check typing and
-  pasting in AI settings, and that the space bar still starts Live.
-- Ask AI engineer with a real key. Only tested against a fake local service so far.
+- Try beta4 in Live: the window follows the track during an export with Record on; Upward compression, A against B on
+  a track that falls short; Export as split tracks. The stereo hints were seen there on a real album. Then an export in Correct the sound, saving and
+  reopening the set, and that the space bar still starts Live.
+- The player in other DAWs: some stop calling plugins that get no sound. The window says so. Seen working in
+  Live on Windows: click to play while stopped, A/B, and silence as soon as Live plays.
+- Ask AI engineer in Live with a whole album: time it now that it asks for short thinking, and judge the answers. Seen
+  so far: the key is accepted. Two tracks, outside the plugin: gemini-4-neon 14.5 s (29.5 s before), gemini-4-helium 4 s.
 - Run the AU and VST3 on a Mac. CI only compiles them and runs the tests.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
+
+## Suggested next: fix more at the master, without going back to the mix
+
+From the maintainer's own album (12 songs, target -14 LUFS, Upward compression off): 10 songs stay short because of peaks, by 0.4 to
+8.4 dB, often in 5 places or fewer. None of this is decided. Each one off by default, with a cap, and heard in A/B.
+
+1. **Peak control**: let a song go over by a capped amount (3 dB) and have the look-ahead limiter take it off, only at those
+   peaks. By the numbers songs 1, 2, 3, 5 and 6 then reach the target. Needs a change of hard rule 1 and of the promise that
+   the limiter has nothing to do. Plan it together with Upward compression, so that both count towards the same target.
+2. **Stereo repair**: bass to mono below a set frequency, and less side signal only in a band that cancels (songs 5 and 9).
+3. **Tone match**: one fixed, wide EQ per song that goes part of the way to the album, 2 dB at most. The bands here
+   differ by up to 34 dB between songs: that is style, not a fault, so never aim for the median.
+4. The tone advice says "Cut about 4 dB" for such differences too. Over some 8 dB it should ask whether it is meant.
 
 ## Better numbers
 
@@ -24,9 +41,8 @@
 Goal: one file per track, without selecting and exporting each one by hand in Live. Options, to
 decide after a look at what each really allows:
 
-- **Done: 3 Split into songs.** Drop the exported album, or one file per track, on the window. To try: dropping
-  a file on the plugin window in Live and on a Mac, and a real export.
-- **The plugin writes the files itself** while an export or playback runs. Probably not needed any more.
+- **Done: Export as split tracks** writes them from the recorded sound. To try in Live. An exported album, or one
+  file per track, can also be dropped on the window. To try: in Live and on a Mac, with a real export.
 - **Live, today, when each song is on its own Live track**: export with Rendered Track set to All
   Individual Tracks and Include Return and Main Effects on. Gives a file per track, but each is as
   long as the selection. Try it with the plugin on Main. Every pass is silent where the other songs

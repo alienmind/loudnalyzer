@@ -128,7 +128,8 @@ namespace ai
                 const auto from = b == 0 ? 20.0 : (double) album.plan.crossovers[b - 1];
                 const auto to = b == norm::numBands - 1 ? 20000.0 : (double) album.plan.crossovers[b];
                 bands.add(object({ { "name", norm::bandName((int) b) }, { "fromHz", juce::roundToInt(from) }, { "toHz", juce::roundToInt(to) },
-                                   { "vsAlbum", number(p.againstAlbumDb[b]) }, { "compression", number(p.reductionDb[b]) } }));
+                                   { "vsAlbum", number(p.againstAlbumDb[b]) }, { "compression", number(p.reductionDb[b]) },
+                                   { "correlation", t.crossKnown ? number(p.correlation[b], 2) : var() } }));
             }
 
             auto* spectrum = new juce::DynamicObject();
@@ -150,7 +151,7 @@ namespace ai
             tracks.add(object({ { "track", (int) i + 1 }, { "length", norm::formatTime(t.end - t.start) },
                                 { "lufs", number(t.lufs) }, { "lra", number(t.range) }, { "shortTermMax", number(t.shortTermMax) },
                                 { "truePeak", number(t.truePeakDb) }, { "peakToLoudness", number(t.truePeakDb - t.lufs) },
-                                { "gain", number(p.gainDb) }, { "limitedByPeak", p.limitedByPeak }, { "expectedLufs", number(p.expectedLufs) },
+                                { "gain", number(p.gainDb) }, { "limitedByPeak", p.limitedByPeak }, { "upwardCompression", number(p.liftedDb) }, { "expectedLufs", number(p.expectedLufs) },
                                 { "correlation", number(t.correlation, 2) }, { "balance", number(t.balanceDb) }, { "sideVsMid", number(t.widthDb) },
                                 { "bands", bands }, { "spectrumVsAlbum", spectrumHolder }, { "loudestPeaks", peaks }, { "findings", findings } }));
         }
@@ -307,7 +308,16 @@ namespace ai
             body->setProperty("messages", juce::Array<juce::var> { message("system", system), message("user", prompt) });
 
             juce::String error;
-            const auto reply = request(account, "chat/completions", juce::JSON::toString(holder, true), 180000, error);
+            // The facts are worked out already, so long thinking costs minutes and adds little. Models that do not
+            // think refuse the word: ask those again without it.
+            body->setProperty("reasoning_effort", "low");
+            auto reply = request(account, "chat/completions", juce::JSON::toString(holder, true), 180000, error);
+            if (error.contains("HTTP 400") || error.contains("HTTP 422"))
+            {
+                error.clear();
+                body->removeProperty("reasoning_effort");
+                reply = request(account, "chat/completions", juce::JSON::toString(holder, true), 180000, error);
+            }
             juce::String text;
             if (error.isEmpty())
             {

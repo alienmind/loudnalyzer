@@ -280,4 +280,138 @@ namespace norm
         }
         return result;
     }
+
+    SplitResult exportRecorded(Player& player, const AlbumPlan& album, const std::vector<float>& loudness, const Settings& settings,
+                               const juce::File& parent, const std::function<bool(float)>& progress)
+    {
+        constexpr double runIn = 1.5;      // for the compressors to settle, as in the Player
+        constexpr int blockSize = 4096;
+
+        SplitResult result;
+        result.followsTable = true;
+        const auto fail = [&result](const juce::String& error)
+        {
+            // Made below, so it holds nothing but our own files.
+            if (result.folder != juce::File())
+                result.folder.deleteRecursively();
+            result.folder = juce::File();
+            result.songs.clear();
+            result.error = error;
+            return result;
+        };
+
+        const auto changes = player.getChanges();
+        const auto rate = player.getRecordedRate();
+        const auto channels = juce::jlimit(1, 2, player.getNumChannels());
+        std::vector<SplitSong> songs;
+        auto total = 0.0, done = 0.0;
+        for (size_t i = 0; i < album.tracks.size(); ++i)
+        {
+            const auto& t = album.tracks[i].stats;
+            SplitSong song;
+            song.number = (int) i + 1;
+            if (! player.hasAll(t.start, t.end))
+            {
+                result.missing.push_back(song.number);
+                continue;
+            }
+            song.start = t.start;
+            song.end = t.end;
+            widen(loudness, (double) loudness.size() * frameSeconds, t.cutBefore, t.cutAfter, settings.splitSilenceSeconds, song);
+            total += song.end - song.start;
+            songs.push_back(song);
+        }
+        if (songs.empty() || rate <= 0.0)
+            return fail("No track was recorded from start to end");
+
+        const auto folder = parent.getNonexistentChildFile("Loudnalyzer tracks", {});
+        if (folder.createDirectory().failed())
+            return fail("Could not make a folder in " + parent.getFullPathName());
+        result.folder = folder;
+
+        std::vector<float> second;
+        auto secondIndex = -1;
+        const auto framesPerChunk = (juce::int64) juce::roundToInt(rate);
+        juce::AudioBuffer<float> block(channels, blockSize);
+        for (auto& song : songs)
+        {
+            song.file = result.folder.getChildFile("Track " + juce::String(song.number).paddedLeft('0', 2) + ".wav");
+            const auto failed = "Could not write " + song.file.getFullPathName();
+            auto stream = song.file.createOutputStream();
+            if (stream == nullptr)
+                return fail(failed);
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> writer(wav.createWriterFor(stream.get(), rate, (unsigned int) channels, 24, {}, 0));
+            if (writer == nullptr)
+                return fail(failed);
+            stream.release();   // the writer owns it now
+
+            Chain chain;
+            chain.prepare(rate, channels);
+            Analyser analyser;
+            analyser.prepare(rate, channels);
+            AlbumMap map;
+            Frame f;
+            const auto from = (juce::int64) std::llround(song.start * rate), to = (juce::int64) std::llround(song.end * rate);
+            const auto latency = chain.getLatency();
+            for (auto at = from - (juce::int64) (runIn * rate); at < to + latency;)
+            {
+                if (! progress((float) ((done + juce::jmax(0.0, (double) (at - from) / rate)) / total)))
+                {
+                    writer = nullptr;
+                    return fail("Stopped");
+                }
+                // Before 0 there is no timeline, so no block may lie across it.
+                const auto n = (int) juce::jmin((juce::int64) blockSize, to + latency - at, at < 0 ? -at : (juce::int64) blockSize);
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto position = at + i;
+                    const auto index = position < 0 ? -1 : (int) (position / framesPerChunk);
+                    if (index != secondIndex)
+                    {
+                        secondIndex = index;
+                        if (! player.readSecond(index, second))
+                            second.clear();   // not recorded: silence, outside the song
+                    }
+                    const auto place = position < 0 ? 0 : (size_t) (position % framesPerChunk) * 2;
+                    for (int ch = 0; ch < channels; ++ch)
+                        block.setSample(ch, i, second.empty() ? 0.0f : second[place + (size_t) ch]);
+                }
+                if (player.getChanges() != changes)
+                {
+                    writer = nullptr;
+                    return fail("The recording changed meanwhile. Stop the DAW and try again");
+                }
+                chain.process(block.getArrayOfWritePointers(), channels, n, (double) at / rate, album.plan, true);
+
+                const auto skip = (int) juce::jlimit((juce::int64) 0, (juce::int64) n, from - (at - latency));
+                if (skip < n)
+                {
+                    const float* out[2] = { block.getReadPointer(0, skip), block.getReadPointer(channels - 1, skip) };
+                    if (! writer->writeFromFloatArrays(out, channels, n - skip))
+                    {
+                        writer = nullptr;
+                        return fail(failed);
+                    }
+                    analyser.push(out, channels, n - skip, at - latency + skip - from, false);
+                    while (analyser.pop(f))
+                        map.add(f);
+                }
+                at += n;
+            }
+            if (! writer->flush())
+            {
+                writer = nullptr;
+                return fail(failed);
+            }
+            TrackStats t;
+            t.end = song.end - song.start;
+            map.measure(t);
+            song.lufs = t.lufs;
+            song.truePeakDb = t.truePeakDb;
+            done += song.end - song.start;
+            result.songs.push_back(song);
+        }
+        return result;
+    }
 }

@@ -4,7 +4,7 @@
 #include "Core/Splitter.h"
 #include "PluginProcessor.h"
 
-/** Cuts a finished export into one file per song. */
+/** One file per song: from the recorded sound, corrected, or cut out of an export that is dropped on the window. */
 class SplitPanel : public juce::Component,
                    private juce::Thread,
                    private juce::Timer
@@ -16,6 +16,8 @@ public:
     void open();
     /** Opens the panel and starts, unless it is still busy. */
     void split(const juce::StringArray& paths);
+    /** The same for the recorded sound, into a new folder inside this one. */
+    void exportTo(const juce::File& parent);
     static bool canRead(const juce::StringArray& paths);
 
     void paint(juce::Graphics&) override;
@@ -25,16 +27,19 @@ private:
     void run() override;
     void timerCallback() override;
     void choose();
+    void start();
     void showResult();
     juce::Rectangle<int> getCard() const;
 
     LoudnalyzerProcessor& processor;
-    juce::TextButton chooseButton { "Choose files..." }, folderButton { "Open folder" }, closeButton { "Close" };
+    juce::TextButton chooseButton { "Choose folder..." }, folderButton { "Open folder" }, closeButton { "Close" };
     juce::TextEditor list;
     std::unique_ptr<juce::FileChooser> chooser;
 
     // Set before the thread starts, read after it ends.
-    std::vector<juce::File> files;
+    std::vector<juce::File> files;      // empty: from the recorded sound
+    juce::File parent;
+    std::shared_ptr<const AlbumView> view;
     norm::KnownAlbum known;
     norm::Settings settings;
     norm::SplitResult result;

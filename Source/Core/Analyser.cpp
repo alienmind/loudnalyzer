@@ -16,7 +16,8 @@ namespace norm
         const auto size = 1 << order;
         fft = std::make_unique<juce::dsp::FFT>(order);
         window.resize((size_t) size);
-        fftData.assign((size_t) size * 2, 0.0f);
+        for (auto& d : fftData)
+            d.assign((size_t) size * 2, 0.0f);
         double windowPower = 0.0;
         for (int i = 0; i < size; ++i)
         {
@@ -109,30 +110,36 @@ namespace norm
                 f.ll = (float) (llSum / hop);
                 f.rr = (float) (rrSum / hop);
                 f.lr = (float) (lrSum / hop);
-                f.thirds.fill(0.0f);
+                f.crossKnown = true;
 
                 const auto size = (int) window.size();
                 for (int ch = 0; ch < numChannels; ++ch)
                 {
                     const auto& ring = channel[(size_t) ch].ring;
+                    auto& data = fftData[(size_t) ch];
                     for (int i = 0; i < size; ++i)
-                        fftData[(size_t) i] = ring[(size_t) ((ringPos + i) & (size - 1))] * window[(size_t) i];
-                    std::fill(fftData.begin() + size, fftData.end(), 0.0f);
-                    fft->performRealOnlyForwardTransform(fftData.data(), true);
+                        data[(size_t) i] = ring[(size_t) ((ringPos + i) & (size - 1))] * window[(size_t) i];
+                    std::fill(data.begin() + size, data.end(), 0.0f);
+                    fft->performRealOnlyForwardTransform(data.data(), true);
+                }
 
-                    // A bin on the border between two bands is shared between them.
-                    for (int b = 0; b < numThirds; ++b)
+                // A bin on the border between two bands is shared between them.
+                const auto &left = fftData[0], &right = fftData[(size_t) numChannels - 1];
+                for (int b = 0; b < numThirds; ++b)
+                {
+                    const auto [from, to] = slices[(size_t) b];
+                    double sum = 0.0, both = 0.0;
+                    for (int bin = (int) from; bin < size / 2 && bin < to; ++bin)
                     {
-                        const auto [from, to] = slices[(size_t) b];
-                        double sum = 0.0;
-                        for (int bin = (int) from; bin < size / 2 && bin < to; ++bin)
-                        {
-                            const auto share = juce::jmin(to, bin + 1.0) - juce::jmax(from, (double) bin);
-                            const double re = fftData[(size_t) bin * 2], im = fftData[(size_t) bin * 2 + 1];
-                            sum += juce::jmax(0.0, share) * (re * re + im * im);
-                        }
-                        f.thirds[(size_t) b] += (float) (sum * fftScale);
+                        const auto share = juce::jmax(0.0, juce::jmin(to, bin + 1.0) - juce::jmax(from, (double) bin));
+                        const auto re = (size_t) bin * 2, im = re + 1;
+                        const auto l = (double) left[re] * left[re] + (double) left[im] * left[im];
+                        const auto r = (double) right[re] * right[re] + (double) right[im] * right[im];
+                        sum += share * (l + r) * 0.5;
+                        both += share * ((double) left[re] * right[re] + (double) left[im] * right[im]);
                     }
+                    f.thirds[(size_t) b] = (float) (sum * fftScale * numChannels);
+                    f.cross[(size_t) b] = (float) (both * fftScale * numChannels);
                 }
             }
             else

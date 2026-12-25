@@ -6,6 +6,7 @@
 #include "Core/Album.h"
 #include "Core/Analyser.h"
 #include "Core/Chain.h"
+#include "Core/Player.h"
 #include "Core/Profiles.h"
 #include "Core/Scope.h"
 
@@ -65,10 +66,25 @@ public:
     /** Index in norm::profiles, or -1 when target and ceiling were set by hand. */
     int getProfile() const;
 
+    /** Message thread. How the album is drawn, saved with the project. Not a parameter: it changes no sound. */
+    void setDetailed(bool);
+    bool isDetailed() const;
+
+    /** Message thread. Record what the host plays in Listen, to compare original and corrected here. Saved with the project. */
+    void setRecording(bool);
+    /** Message thread. Plays from this place to the end of its song. False in Listen, when it was not recorded, or
+        when the host plays. */
+    bool playFrom(double seconds);
+    /** Whether at least one track was recorded from start to end, and no more is coming in. */
+    bool canExportTracks() const;
+    norm::Player player;
+
     /** Message thread. Sends the measurements to the user's AI service. The answer ends up in the
         view, an error in getAiError(). */
     void askEngineer();
     bool isAskingEngineer() const { return asking.load(); }
+    void stopAsking();
+    int getAskingSeconds() const { return (int) ((juce::Time::getMillisecondCounter() - askedAt) / 1000); }
     juce::String getAiError() const;
 
     /** Takes in the queued measurements and plans again when something changed. The analysis
@@ -93,7 +109,7 @@ public:
     static constexpr const char* modeId = "mode";
     static constexpr const char* targetId = "target";
     static constexpr const char* ceilingId = "ceiling";
-    static constexpr const char* equalId = "equalTracks";
+    static constexpr const char* upwardId = "upward";
     static constexpr const char* edgeId = "edgeFilters";
     static constexpr const char* lowCutId = "lowCut";
     static constexpr const char* highCutId = "highCut";
@@ -132,6 +148,7 @@ private:
     juce::String notesReply, notesAlbum;   // as answered, and the album it was about
     juce::String aiError;
     std::atomic<bool> asking { false };
+    juce::uint32 askedAt = 0;
 
     mutable juce::CriticalSection viewLock;
     std::shared_ptr<const AlbumView> view = std::make_shared<AlbumView>();

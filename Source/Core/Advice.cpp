@@ -21,7 +21,7 @@ namespace norm
 
             // Every place that would go over the ceiling with the gain the target asks for. Places
             // closer than 3 s are one event for whoever has to fix them.
-            const auto wanted = juce::jmin(p.wantedGainDb, s.maxGainDb);
+            const auto wanted = juce::jmin(p.wantedGainDb - p.liftedDb, s.maxGainDb);
             const auto allowed = s.ceilingDb - wanted;
             std::vector<PeakMoment> places;
             double lastOver = -100.0;
@@ -134,16 +134,92 @@ namespace norm
             }
         }
 
-        void adviseStereoAndDynamics(Proposal& p, const Settings& s, float medianRange, bool compare)
+        /** Which frequencies cancel in mono, and where in the song. False when none do or it is not known. */
+        bool adviseMono(Proposal& p, const std::array<float, numBands - 1>& crossovers)
         {
             const auto& t = p.stats;
-            if (t.correlation < -0.05f)
+            if (! t.crossKnown || t.crossBySecond.empty())
+                return false;
+            auto found = false;
+            for (size_t b = 0; b < numBands; ++b)
+            {
+                const auto from = b == 0 ? 0.0 : (double) crossovers[b - 1];
+                const auto to = b == numBands - 1 ? 1.0e6 : (double) crossovers[b];
+                std::vector<double> power(t.crossBySecond.size()), cross(t.crossBySecond.size());
+                auto total = 0.0, most = 0.0;
+                auto hz = 0.0;
+                for (int i = 0; i < numThirds; ++i)
+                {
+                    const auto centre = thirdCentre(i);
+                    if (centre < from || centre > to)
+                        continue;
+                    auto cancels = 0.0;
+                    for (size_t n = 0; n < power.size(); ++n)
+                    {
+                        power[n] += t.spectrumBySecond[n][(size_t) i];
+                        cross[n] += t.crossBySecond[n][(size_t) i];
+                        total += t.spectrumBySecond[n][(size_t) i];
+                        cancels -= t.crossBySecond[n][(size_t) i];
+                    }
+                    if (cancels > most)
+                    {
+                        most = cancels;
+                        hz = centre;
+                    }
+                }
+                const auto average = total / (double) power.size();
+                if (powerToDb(average) - t.lufs < -25.0f)
+                    continue;   // too quiet to be missed
+
+                auto seconds = 0;
+                size_t worst = 0;
+                auto lowest = 0.0;
+                for (size_t n = 0; n < power.size(); ++n)
+                {
+                    if (power[n] < average * 0.06)   // 12 dB under its own average
+                        continue;
+                    const auto c = cross[n] / power[n];
+                    seconds += c < -0.2 ? 1 : 0;
+                    if (c < lowest)
+                    {
+                        lowest = c;
+                        worst = n;
+                    }
+                }
+                const auto name = juce::String(bandName((int) b));
+                const auto allThrough = p.correlation[b] < -0.05f;
+                if (allThrough || (seconds >= 3 && seconds * 10 >= (int) power.size()))
+                {
+                    found = true;
+                    const auto place = hz > 0.0 ? hertz(hz) : hertz(b == 0 ? 60.0 : from);
+                    p.advice.push_back({ allThrough ? Priority::high : Priority::medium, {},
+                                         b == 0 ? "Make the bass mono below " + hertz(to) + ", or check the phase of what plays around " + place
+                                                : "Narrow what plays around " + place + ", or check its phase",
+                                         "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.2 for "
+                                             + juce::String(seconds) + " s, lowest " + juce::String(lowest, 2) + " at " + formatTime(t.peakBySecond[worst].time - t.start)
+                                             + ". On a mono speaker this gets quieter. Usual causes: wideners, chorus, doubled or delayed takes." });
+                }
+                else if (b == 0 && p.correlation[b] < 0.3f)
+                {
+                    p.advice.push_back({ Priority::low, {}, "Check the bass in mono",
+                                         "Correlation below " + hertz(to) + " is " + juce::String(p.correlation[b], 2) + ". Bass usually sits near 1." });
+                }
+            }
+            return found;
+        }
+
+        void adviseStereoAndDynamics(AlbumPlan& album, Proposal& p, const Settings& s, float medianRange, bool compare, bool playing)
+        {
+            const auto& t = p.stats;
+            if (! adviseMono(p, album.plan.crossovers) && t.correlation < -0.05f)
                 p.advice.push_back({ Priority::high, {}, "Check the track in mono and narrow the widest element, the bass first",
                                      "Correlation is " + juce::String(t.correlation, 2) + ": left and right cancel each other on mono speakers." });
             if (std::abs(t.balanceDb) > 1.5f)
                 p.advice.push_back({ Priority::medium, {}, "Move the balance towards the " + juce::String(t.balanceDb > 0.0f ? "right" : "left"),
                                      juce::String(t.balanceDb > 0.0f ? "Left" : "Right") + " is " + oneDecimal(std::abs(t.balanceDb)) + " dB louder over the whole track." });
 
+            if (playing)
+                return;   // the rest needs the whole song
             const auto peakToLoudness = t.truePeakDb - t.lufs;
             if (peakToLoudness < 8.0f && t.range < 4.0f && t.end - t.start > 30.0)
                 p.advice.push_back({ Priority::medium, {}, "Ease the compression or limiting in the mix",
@@ -151,8 +227,8 @@ namespace norm
             if (compare && t.range > medianRange + 6.0f)
                 p.advice.push_back({ Priority::low, {}, "Check that the quiet parts are still heard, and automate them up in the mix if not",
                                      "LRA is " + oneDecimal(t.range) + " LU against " + oneDecimal(medianRange) + " for the album." });
-            if (p.wantedGainDb > s.maxGainDb + 0.05f)
-                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.wantedGainDb - s.maxGainDb) + " dB or more",
+            if (p.wantedGainDb - p.liftedDb > s.maxGainDb + 0.05f)
+                p.advice.push_back({ Priority::high, {}, "Raise the level in the mix by " + oneDecimal(p.wantedGainDb - p.liftedDb - s.maxGainDb) + " dB or more",
                                      "The track is " + oneDecimal(p.wantedGainDb) + " dB under the target. Loudnalyzer adds " + juce::String(s.maxGainDb) + " dB at most." });
         }
     }
@@ -184,12 +260,22 @@ namespace norm
             p.advice.clear();
             if (listeningAt >= p.stats.start && listeningAt < p.stats.end + s.minGapSeconds)
             {
-                p.advice.push_back({ Priority::low, {}, "Listening...", "Advice about this track comes when it ends." });
+                // Peaks only go up and stereo does not need the rest of the song, so these can be told already.
+                if (p.stats.end - p.stats.start >= 10.0)
+                {
+                    advisePeaks(p, s);
+                    adviseStereoAndDynamics(album, p, s, medianRange, false, true);
+                }
+                std::stable_sort(p.advice.begin(), p.advice.end(), [](const Advice& a, const Advice& b) { return a.priority < b.priority; });
+                for (auto& a : p.advice)
+                    a.action = "So far: " + a.action;
+                if (p.advice.empty())
+                    p.advice.push_back({ Priority::low, {}, "Listening...", "Nothing to fix so far. The rest of the advice comes when the track ends." });
                 continue;
             }
             advisePeaks(p, s);
             adviseTone(album, i, s, compare);
-            adviseStereoAndDynamics(p, s, medianRange, compare);
+            adviseStereoAndDynamics(album, p, s, medianRange, compare, false);
             if (! p.stats.wholeHeard)
                 p.advice.push_back({ Priority::medium, {}, "Play this track from start to end",
                                      "Part of it, or the silence around it, was not measured, so its numbers can still change." });
@@ -199,6 +285,9 @@ namespace norm
                                      compare ? "Level, tone and stereo fit the rest of the album."
                                      : listeningAt >= 0.0 ? "Level and stereo are fine. It is compared with the album when you stop playing."
                                      : "Level and stereo are fine. Comparing the tone needs at least " + juce::String((int) minTracksToCompare) + " tracks." });
+            if (p.liftedDb > 0.05f)
+                p.advice.push_back({ Priority::low, {}, "Upward compression makes this track " + oneDecimal(p.liftedDb) + " dB louder",
+                                     "It adds up to " + oneDecimal(p.liftDb) + " dB to everything under the peaks, which stay where they are." });
         }
     }
 }

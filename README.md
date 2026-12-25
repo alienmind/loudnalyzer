@@ -9,7 +9,8 @@ sit at a comparable loudness. VST3, AU and AAX.
 It is not a mastering suite. Each track gets **one fixed gain**, changed only in the silence
 between tracks, so every track keeps its dynamics. Peaks never go over the ceiling you set.
 
-Status: 0.1.0 beta. An early build measured an album in Ableton Live; the rest is only tested without a DAW.
+Status: 0.1.0 beta. Tried in Ableton Live on Windows: measuring by playing and by export, recording, and comparing
+original and corrected. The rest is only tested without a DAW.
 
 ## Using it
 
@@ -17,6 +18,7 @@ Status: 0.1.0 beta. An early build measured an album in Ableton Live; the rest i
    Put Loudnalyzer last on the master.
 2. **1 Listen**: play the album from start to end. The audio is not changed. Order does not
    matter: play one song again and only that song is measured again.
+   Exporting that range in this step measures it too, usually faster than playing. Throw that file away.
 3. Read the table: loudness, range, true peak and correlation of each track, the proposed
    **gain**, and a recommendation. Click a row to read everything about that track. Correct a
    gain with **Trim** if you like.
@@ -24,22 +26,24 @@ Status: 0.1.0 beta. An early build measured an album in Ableton Live; the rest i
    from your DAW as usual. Your clips and faders stay as they are. The Result columns show what
    really came out.
 
-The **?** button shows these steps with pictures, and links to the manuals of other DAWs.
-
 When you export, turn off Normalize in the DAW: it would change the levels again. Leave the fader of
 the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press Clear and
 listen again.
 
 If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
-**3 Split into songs** cuts a finished export into one numbered WAV per song, without the silence around it.
-Press the button or drop the file on the window (WAV, AIFF or FLAC):
+
+**Export as split tracks** writes one corrected WAV per track straight from the recorded sound, without
+the silence around it and without an export from the DAW. It needs **Record**: switch it on, then play or
+export the album once in 1 Listen. The files are 24 bit, at the rate of the project, in a new folder.
+
+You can also drop a finished export on the window (WAV, AIFF or FLAC) to have it cut:
 
 - One file, the whole album: cut and numbered as in the table. If the file does not match the table, it
   is cut at its own silences, and the panel says so.
 - Several files, from an export with one file per DAW track: each keeps only its song, numbered by its
   place on the timeline.
 
-The sound is copied sample for sample into a new folder next to the export, at the same rate and bit
+Here the sound is copied sample for sample into a new folder next to the export, at the same rate and bit
 depth. Nothing is overwritten. The panel shows the loudness and true peak of every song.
 
 Copy table puts everything on the clipboard for a spreadsheet, for doing the changes by hand.
@@ -48,7 +52,7 @@ Copy table puts everything on the clipboard for a spreadsheet, for doing the cha
 |---|---|
 | Target | Integrated loudness for every track. A profile fills in target and ceiling |
 | Ceiling | True peak limit, your headroom. A track that would go over is raised less |
-| Equal tracks | When a track cannot reach the target, lowers it for all, so they still match |
+| Upward compression | Off by default. For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
 | Low and high cut | 12 dB per octave, the same for the whole album |
 | Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
 | Glue | Off by default. One slow compressor over the whole sound, for the louder half of each song. Not needed when a glue compressor already sits before Loudnalyzer |
@@ -67,9 +71,11 @@ Max compression and the ceiling hold whatever is set here.
 | Attack, Release | 30 ms, 250 ms | Multiband |
 | Glue: Ratio, Works on the loudest | 2 : 1, 50 % | The threshold follows from the share, for each song |
 | Glue: Speed, Ignore bass below | 300 ms, 100 Hz | |
+| Upward: Lift at most, Ratio | 3 dB, 2 : 1 | Counted down from the ceiling. A higher ratio makes the track denser |
+| Upward: Release | 150 ms | How soon the lift is back after a peak |
 | Raise at most | 12 dB | Beyond this the mix is the better place |
 | Safety limiter release | 100 ms | |
-| Silence kept | 0.1 s | On both sides of a song in 3 Split into songs |
+| Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
 
 **Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
 and turns to Custom when you change either number.
@@ -90,27 +96,46 @@ These are the levels the services play at, not delivery rules. They change: chec
 A true peak limiter sits at the end as a safety net. The gains are chosen so it should not work;
 the meter shows it when it does.
 
+## Comparing original and corrected
+
+Switch on **Record** above the graph, then play or export the album in 1 Listen. After that choose
+2 Correct the sound and, with the DAW stopped, click any place in the graph to hear it from there. In 1 Listen
+there is no player: that mode never changes the sound.
+
+- **A Original** and **B Corrected** change at once, at the same place. B is what an export would give
+  with the settings of this moment, so you can turn a knob and listen.
+- **Match volume** is off: you hear the real difference, volume included. Switch it on to play both equally
+  loud, and hear only what the compression does to the tone. The export does not change.
+- As soon as the DAW plays or exports, the player is silent. It can never end up in your export.
+- Record is off by default. It takes about 1 GB per hour, in a temporary file on your computer, which is
+  deleted when you switch it off, press Clear or close the project. Silence takes no room.
+
 ## Recommendations
 
 The table always has advice worked out from the measurements: which peaks hold a track back and
 by how much, which band is too strong or weak against the album and which track to compare with,
-mono and balance problems, tracks that are already dense.
+which frequencies cancel in mono and when, balance, tracks that are already dense.
 
 Times count from the start of the track, wherever it lies on the timeline. The timeline position is
-next to them. While you play in Listen, a track gets its advice when it ends, and nothing is
-compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
+next to them. While you play or export in Listen, the window goes to the track being measured and shows
+what can be told so far. The rest comes when the track ends, and nothing is compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
 was not played from start to end says so.
 
 ## What you see
 
+- **Album**: all songs, sized to fit. If playback runs on in silence, the graph stays on the songs.
+  **Detail** draws every pixel with scales: the loudest moments (light), the average (solid) and where
+  the gain puts the loudest (amber line). Both show the same measurements.
 - **Levels and stereo field**, live: peak and RMS of left and right, a polar plot of the stereo
   image, correlation and balance. The table has correlation, width and balance of each track.
-- **Spectrum**: the selected track against the album, and what plays now.
+- **Spectrum**: the selected track against the album, and what plays now. The dashed line is how the ear hears
+  (equal loudness curve, Fletcher-Munson, ISO 226 at 80 phon): every point sounds as loud as the track's level
+  at 1 kHz. It holds for single tones, so for music it is a guide, not a target.
 - **Spectrogram** of the selected track.
 - **History** of the selected track: momentary and short term loudness, integrated loudness, target,
   the peaks that hold it back, and correlation below.
 
-**Ask AI engineer** is optional and uses your own key. Under AI settings enter an API address
+**Ask AI engineer** is optional and uses your own key. Under AI settings pick your service, or enter an API address
 that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local server on
 `http://localhost`), your key, and a model. Then:
 
@@ -132,7 +157,7 @@ The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
 
 ## If the DAW does not find it (Windows)
 
-Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/download/v0.1.0-beta3/loudnalyzer-diagnose.cmd)
+Download [loudnalyzer-diagnose.cmd](https://github.com/alienmind/loudnalyzer/releases/download/v0.1.0-beta4/loudnalyzer-diagnose.cmd)
 and double click it. It checks whether the plugin is in the right folder, is the right version, and
 loads on this computer, and looks at what FL Studio found. It writes `Loudnalyzer-report.txt` to the
 desktop. It changes nothing and sends nothing. The report names the other VST3 plugins and holds no
@@ -191,7 +216,8 @@ GitHub builds and tests both platforms on every push to `main`. Pushing a tag `v
 release with installers and zips; a tag with a suffix, like `v0.1.0-beta1`, is a pre-release. See
 [installer/README.md](installer/README.md).
 
-`LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window.
+`LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window,
+and `LoudnalyzerTests --speed` measures how fast an export can go.
 
 How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).
 

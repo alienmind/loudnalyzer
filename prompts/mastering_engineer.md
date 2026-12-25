@@ -5,11 +5,11 @@ You are a mastering engineer with decades of experience in album mastering acros
 A JSON object with measurements of a whole album, made by the Loudnalyzer plugin on the master channel. You cannot hear the music. You do not know the genre, the instruments or the intent.
 
 - `target`: the integrated loudness (LUFS) and true peak ceiling (dBTP) the artist chose.
-- `album.reachableLufs`: the loudest level at which every track fits under the ceiling with one fixed gain.
+- `album.reachableLufs`: the loudest level at which every track fits under the ceiling with what the plugin is set to do.
 - For each track:
   - `lufs`: integrated loudness, BS.1770 gated. `lra`: loudness range in LU. `truePeak`: dBTP. `peakToLoudness`: truePeak minus lufs.
-  - `gain`: the one fixed gain the plugin applies to the whole track. `limitedByPeak`: true when peaks stop it before the target. `expectedLufs`: where the track ends up.
-  - `bands`: level of each band against the album median at equal loudness, in dB (`vsAlbum`), and the average compression the plugin applies (`compression`).
+  - `gain`: the one fixed gain the plugin applies to the whole track. `limitedByPeak`: true when peaks stop it before the target. `upwardCompression`: how many dB of loudness the plugin wins by lifting what lies under the peaks, 0 when it is off or not needed. `expectedLufs`: where the track ends up.
+  - `bands`: level of each band against the album median at equal loudness, in dB (`vsAlbum`), and the average compression the plugin applies (`compression`), and left against right in that band (`correlation`, null when not measured). Use this to say which part of the sound cancels in mono.
   - `spectrumVsAlbum`: third octaves as `{"Hz": dB}`, against the album average at equal loudness. Above 0 means more than the album.
   - `loudestPeaks`: the highest true peaks, with the time counted from the start of the track.
   - `correlation`: -1 to 1, below 0 cancels in mono. `balance`: above 0 the left side is louder. `sideVsMid`: stereo width in dB.

@@ -179,22 +179,28 @@ namespace norm
         float peak = 0;
         t.spectrumBySecond.clear();
         t.peakBySecond.clear();
+        t.crossBySecond.clear();
+        t.crossKnown = true;
+        t.powerByPeak.fill(0.0);
         t.spectrum.fill(0.0);
 
-        std::array<double, numThirds> second {};
+        std::array<double, numThirds> second {}, secondCross {};
         int inSecond = 0;
         const auto finishSecond = [&]
         {
             if (inSecond > 0)
             {
                 auto& stored = t.spectrumBySecond.emplace_back();
+                auto& storedCross = t.crossBySecond.emplace_back();
                 for (size_t b = 0; b < numThirds; ++b)
                 {
                     stored[b] = (float) (second[b] / inSecond);
+                    storedCross[b] = (float) (secondCross[b] / inSecond);
                     t.spectrum[b] += stored[b];
                 }
             }
             second.fill(0.0);
+            secondCross.fill(0.0);
             inSecond = 0;
         };
 
@@ -214,8 +220,13 @@ namespace norm
                 t.peakBySecond.push_back(moment);
             else if (moment.db > t.peakBySecond.back().db)
                 t.peakBySecond.back() = moment;
+            t.powerByPeak[(size_t) juce::jlimit(0, (int) t.powerByPeak.size() - 1, (int) ((moment.db + 80.0f) * 2.0f))] += f.kPower;
+            t.crossKnown = t.crossKnown && f.crossKnown;
             for (size_t b = 0; b < numThirds; ++b)
+            {
                 second[b] += f.thirds[b];
+                secondCross[b] += f.cross[b];
+            }
             ++inSecond;
         }
         finishSecond();
@@ -232,6 +243,7 @@ namespace norm
     namespace
     {
         constexpr int formatVersion = 1;
+        constexpr int crossMarker = 0x53545231;   // "STR1"
         juce::int16 packPower(double p) { return (juce::int16) juce::roundToInt(100.0f * powerToDb(p)); }
         float unpackPower(juce::int16 v) { return v <= -10000 ? 0.0f : (float) dbToPower(v / 100.0); }
     }
@@ -270,6 +282,48 @@ namespace norm
                 out.writeShort(packPower(f.rr));
                 const auto scale = std::sqrt((double) f.ll * f.rr);
                 out.writeShort((short) juce::roundToInt(scale > 0.0 ? 10000.0 * juce::jlimit(-1.0, 1.0, f.lr / scale) : 0.0));
+            }
+        }
+    }
+
+    void AlbumMap::saveCross(juce::OutputStream& out) const
+    {
+        out.writeInt(crossMarker);
+        for (size_t start = 0; start < frames.size(); start += framesPerSecond)
+        {
+            std::array<double, numThirds> power {}, cross {};
+            auto known = false;
+            for (auto i = start; i < juce::jmin(frames.size(), start + framesPerSecond); ++i)
+            {
+                known = known || (frames[i].valid && frames[i].crossKnown);
+                for (size_t b = 0; b < numThirds; ++b)
+                {
+                    power[b] += frames[i].thirds[b];
+                    cross[b] += frames[i].cross[b];
+                }
+            }
+            out.writeBool(known);
+            for (size_t b = 0; known && b < numThirds; ++b)
+                out.writeByte((char) juce::roundToInt(power[b] > 0.0 ? 100.0 * juce::jlimit(-1.0, 1.0, cross[b] / power[b]) : 0.0));
+        }
+    }
+
+    void AlbumMap::loadCross(juce::InputStream& in)
+    {
+        if (in.readInt() != crossMarker)
+            return;
+        for (size_t start = 0; start < frames.size() && ! in.isExhausted(); start += framesPerSecond)
+        {
+            if (! in.readBool())
+                continue;
+            std::array<float, numThirds> ratio {};
+            for (auto& x : ratio)
+                x = (float) (signed char) in.readByte() / 100.0f;
+            for (auto i = start; i < juce::jmin(frames.size(), start + framesPerSecond); ++i)
+            {
+                frames[i].crossKnown = frames[i].valid;
+                for (size_t b = 0; b < numThirds; ++b)
+                    frames[i].cross[b] = frames[i].thirds[b] * ratio[b];
             }
         }
     }
@@ -366,6 +420,19 @@ namespace norm
 
     }
 
+    /** How much louder a track gets by upward compression, once raised by gainDb. */
+    static float liftedLoudness(const TrackStats& t, const Settings& s, float gainDb, float mostDb)
+    {
+        double before = 0.0, after = 0.0;
+        for (size_t i = 0; i < t.powerByPeak.size(); ++i)
+        {
+            const auto peakDb = -79.75f + 0.5f * (float) i + gainDb;
+            before += t.powerByPeak[i];
+            after += t.powerByPeak[i] * dbToPower(upwardLiftDb(peakDb, s.ceilingDb, s.upwardRatio, mostDb));
+        }
+        return before > 0.0 ? (float) (10.0 * std::log10(after / before)) : 0.0f;
+    }
+
     AlbumPlan makePlan(std::vector<TrackStats> stats, const Settings& s, const std::vector<Trim>& trims, double listeningAt)
     {
         AlbumPlan album;
@@ -383,6 +450,8 @@ namespace norm
         plan.glueRatio = s.glueRatio;
         plan.glueMs = s.glueMs;
         plan.glueLowCutHz = s.glueLowCutHz;
+        plan.upwardRatio = s.upwardRatio;
+        plan.upwardReleaseMs = s.upwardReleaseMs;
         album.maxGainDb = s.maxGainDb;
         plan.numTracks = (int) stats.size();
         album.usedTarget = album.commonLufs = s.targetLufs;
@@ -422,6 +491,15 @@ namespace norm
                 power[bandOf(i)] += t.spectrum[(size_t) i] * edgePower[(size_t) i];
             for (size_t b = 0; b < numBands; ++b)
                 p.bandDb[b] = powerToDb(power[b]) - t.lufs;
+            std::array<double, numBands> all {}, both {};
+            for (size_t n = 0; n < t.crossBySecond.size(); ++n)
+                for (int i = 0; i < numThirds; ++i)
+                {
+                    all[bandOf(i)] += t.spectrumBySecond[n][(size_t) i];
+                    both[bandOf(i)] += t.crossBySecond[n][(size_t) i];
+                }
+            for (size_t b = 0; b < numBands; ++b)
+                p.correlation[b] = all[b] > 0.0 ? (float) juce::jlimit(-1.0, 1.0, both[b] / all[b]) : 1.0f;
             p.stats = std::move(t);
             album.tracks.push_back(std::move(p));
         }
@@ -518,11 +596,11 @@ namespace norm
             p.lossDb = juce::jmax(0.0f, powerToDb(before) - powerToDb(sumOf(after)));
 
             p.maxGainDb = s.ceilingDb - p.stats.truePeakDb;
-            common = juce::jmin(common, p.stats.lufs - p.lossDb + juce::jmin(p.maxGainDb, s.maxGainDb));
+            const auto most = juce::jmin(p.maxGainDb, s.maxGainDb);
+            common = juce::jmin(common, p.stats.lufs - p.lossDb + most + (s.upward ? liftedLoudness(p.stats, s, most, s.upwardMaxDb) : 0.0f));
         }
 
         album.commonLufs = common;
-        album.usedTarget = s.equalTracks ? juce::jmin(s.targetLufs, common) : s.targetLufs;
 
         for (size_t i = 0; i < album.tracks.size(); ++i)
         {
@@ -534,8 +612,26 @@ namespace norm
             const auto wanted = album.usedTarget - p.stats.lufs + p.lossDb + p.trimDb;
             p.wantedGainDb = wanted;
             p.gainDb = juce::jlimit(-24.0f, s.maxGainDb, juce::jmin(wanted, p.maxGainDb));
-            p.limitedByPeak = p.maxGainDb < juce::jmin(wanted, s.maxGainDb) - 0.05f;
-            p.expectedLufs = p.stats.lufs - p.lossDb + p.gainDb;
+            // Only what the gain cannot give, so tracks that reach the target stay as they are.
+            const auto missing = wanted - p.gainDb;
+            if (s.upward && missing > 0.05f)
+            {
+                p.liftDb = s.upwardMaxDb;
+                p.liftedDb = liftedLoudness(p.stats, s, p.gainDb, p.liftDb);
+                if (p.liftedDb > missing)
+                {
+                    auto low = 0.0f;
+                    for (int n = 0; n < 12; ++n)
+                    {
+                        const auto middle = 0.5f * (low + p.liftDb);
+                        (liftedLoudness(p.stats, s, p.gainDb, middle) > missing ? p.liftDb : low) = middle;
+                    }
+                    p.liftedDb = liftedLoudness(p.stats, s, p.gainDb, p.liftDb);
+                }
+            }
+            p.limitedByPeak = p.maxGainDb < juce::jmin(wanted - p.liftedDb, s.maxGainDb) - 0.05f;
+            p.expectedLufs = p.stats.lufs - p.lossDb + p.gainDb + p.liftedDb;
+            plan.tracks[i].liftDb = p.liftDb;
 
             plan.tracks[i].from = i == 0 ? -1.0e9 : p.stats.cutBefore;
             plan.tracks[i].to = p.stats.cutAfter;

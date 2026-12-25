@@ -7,7 +7,7 @@ namespace norm
     {
         rate = sampleRate;
         numChannels = juce::jlimit(1, 2, channels);
-        look = juce::roundToInt(0.005 * rate);
+        const auto look = juce::roundToInt(0.005 * rate);
         latency = look + TruePeak::delay;
 
         for (auto& c : channel)
@@ -15,18 +15,59 @@ namespace norm
             c.dry.assign((size_t) latency, 0.0f);
             c.wet.assign((size_t) latency, 0.0f);
         }
-        minimum.assign((size_t) look + 3, {});
-        average.assign((size_t) look, 1.0f);
+        limiter.prepare(look);
+        upward.prepare(look);
         delayPos = 0;
 
         mixStep = (float) (1.0 / (0.020 * rate));
 
         // Work everything out again for this rate.
-        lowCutHz = highCutHz = attackMs = releaseMs = glueMs = glueLowCutHz = limiterReleaseMs = 0.0f;
+        lowCutHz = highCutHz = attackMs = releaseMs = glueMs = glueLowCutHz = limiterReleaseMs = upwardReleaseMs = 0.0f;
         crossovers.fill(0.0f);
         mix = 0.0f;
         nextSeconds = -1.0;
         resetWet();
+    }
+
+    void Chain::LookAhead::prepare(int samples)
+    {
+        look = samples;
+        minimum.assign((size_t) look + 3, {});
+        average.assign((size_t) look, 1.0f);
+        reset();
+    }
+
+    void Chain::LookAhead::reset()
+    {
+        std::fill(average.begin(), average.end(), 1.0f);
+        averagePos = 0;
+        averageSum = look;
+        minimumHead = minimumSize = 0;
+        held = 1.0f;
+        clock = 0;
+    }
+
+    float Chain::LookAhead::next(float wanted, float top, float speed)
+    {
+        const auto size = minimum.size();
+        while (minimumSize > 0 && minimum[(minimumHead + minimumSize - 1) % size].gain >= wanted)
+            --minimumSize;
+        minimum[(minimumHead + minimumSize++) % size] = { clock, wanted };
+        if (minimum[minimumHead].time <= clock - (look + 2))
+        {
+            minimumHead = (minimumHead + 1) % size;
+            --minimumSize;
+        }
+        ++clock;
+
+        const auto smallest = minimum[minimumHead].gain;
+        held = juce::jmin(smallest, held + speed * (top - held));
+        if (std::abs(top - held) < 1.0e-5f)
+            held = juce::jmin(top, smallest);
+        averageSum += (double) held - average[(size_t) averagePos];
+        average[(size_t) averagePos] = held;
+        averagePos = (averagePos + 1) % look;
+        return juce::jmin(top, (float) (averageSum / look));
     }
 
     void Chain::resetWet()
@@ -43,12 +84,8 @@ namespace norm
         bandGain.fill(1.0f);
         glueEnvelope = 0.0;
         glueGain = 1.0f;
-        std::fill(average.begin(), average.end(), 1.0f);
-        averagePos = 0;
-        averageSum = look;
-        minimumHead = minimumSize = 0;
-        held = 1.0f;
-        clock = 0;
+        limiter.reset();
+        upward.reset();
     }
 
     void Chain::configure(const Plan& plan)
@@ -69,6 +106,8 @@ namespace norm
             glueSpeed = speedOf(glueMs = plan.glueMs);
         if (plan.limiterReleaseMs != limiterReleaseMs)
             limiterRelease = (float) speedOf(limiterReleaseMs = plan.limiterReleaseMs);
+        if (plan.upwardReleaseMs != upwardReleaseMs)
+            upwardRelease = (float) speedOf(upwardReleaseMs = plan.upwardReleaseMs);
         if (plan.glueLowCutHz != glueLowCutHz)
             sideFilter = Biquad::highPass(glueLowCutHz = plan.glueLowCutHz, rate);
         if (plan.crossovers != crossovers)
@@ -95,6 +134,7 @@ namespace norm
             for (auto& r : bandReduction)
                 r.store(0.0f, std::memory_order_relaxed);
             glueReduction.store(0.0f, std::memory_order_relaxed);
+            lift.store(0.0f, std::memory_order_relaxed);
         }
 
         const auto mixDirection = active ? mixStep : -mixStep;
@@ -260,7 +300,11 @@ namespace norm
         glueReduction.store(-glueDb, std::memory_order_relaxed);
 
         const auto ceiling = dbToGain(plan.ceilingDb);
-        auto deepest = 1.0f;
+        auto deepest = 1.0f, added = 1.0f;
+        const auto liftDb = t != nullptr ? t->liftDb : 0.0f;
+        const auto mostLift = liftDb > 0.0f ? dbToGain(liftDb) : 1.0f;
+        const auto liftSlope = 1.0f - 1.0f / plan.upwardRatio;
+        const auto fullLiftBelow = liftDb > 0.0f ? dbToGain(plan.ceilingDb - liftDb / liftSlope) : std::numeric_limits<float>::max();
         for (int i = 0; i < numSamples; ++i)
         {
             if (trackGain != trackGainTarget)
@@ -282,31 +326,16 @@ namespace norm
                 c.wet[at] = y;
             }
 
-            const auto wanted = peak > ceiling ? ceiling / peak : 1.0f;
-            const auto size = minimum.size();
-            while (minimumSize > 0 && minimum[(minimumHead + minimumSize - 1) % size].gain >= wanted)
-                --minimumSize;
-            minimum[(minimumHead + minimumSize++) % size] = { clock, wanted };
-            if (minimum[minimumHead].time <= clock - (look + 2))
-            {
-                minimumHead = (minimumHead + 1) % size;
-                --minimumSize;
-            }
-            ++clock;
-
-            held = juce::jmin(minimum[minimumHead].gain, held + limiterRelease * (1.0f - held));
-            if (held > 0.99999f)
-                held = juce::jmin(1.0f, minimum[minimumHead].gain);
-            averageSum += (double) held - average[(size_t) averagePos];
-            average[(size_t) averagePos] = held;
-            averagePos = (averagePos + 1) % look;
-
-            const auto gain = juce::jmin(1.0f, (float) (averageSum / look));
+            const auto gain = limiter.next(peak > ceiling ? ceiling / peak : 1.0f, 1.0f, limiterRelease);
+            // Adds only the room left between this very peak and the ceiling, so the limiter gets nothing to do.
+            const auto wantedLift = peak <= fullLiftBelow ? mostLift : peak >= ceiling ? 1.0f : std::pow(ceiling / peak, liftSlope);
+            added = upward.next(wantedLift, mostLift, upwardRelease);
             deepest = juce::jmin(deepest, gain);
             for (int ch = 0; ch < numChannels; ++ch)
-                data[ch][i] = delayed[ch] * gain;
+                data[ch][i] = delayed[ch] * gain * added;
         }
 
+        lift.store(added > 1.0001f ? gainToDb(added) : 0.0f, std::memory_order_relaxed);
         const auto db = deepest < 0.9999f ? gainToDb(deepest) : 0.0f;
         auto previous = limiterReduction.load(std::memory_order_relaxed);
         while (db < previous && ! limiterReduction.compare_exchange_weak(previous, db, std::memory_order_relaxed)) {}

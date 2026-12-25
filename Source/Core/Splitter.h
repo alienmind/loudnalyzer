@@ -3,6 +3,7 @@
 #include <functional>
 #include <vector>
 #include "Album.h"
+#include "Player.h"
 
 namespace norm
 {
@@ -29,6 +30,7 @@ namespace norm
         juce::File folder;
         std::vector<SplitSong> songs;
         bool followsTable = false;      // cut and numbered as in the table, not by the silences in the file
+        std::vector<int> missing;       // numbers of the songs that were not recorded from start to end
     };
 
     /** Cuts exported audio into one WAV per song, in a new folder next to it. The samples are copied
@@ -38,6 +40,12 @@ namespace norm
         progress gets 0 to 1 and returns false to stop, which removes what was written. */
     SplitResult splitExport(const std::vector<juce::File>&, const KnownAlbum&, const Settings&,
                             const std::function<bool(float)>& progress);
+
+    /** Writes every recorded song corrected, as an export with these settings would give it: one 24 bit WAV
+        each, in a new folder inside parent. Only songs recorded from start to end. Fails when the
+        recording changes meanwhile. Same rules for threads and progress as splitExport. */
+    SplitResult exportRecorded(Player&, const AlbumPlan&, const std::vector<float>& loudness, const Settings&,
+                               const juce::File& parent, const std::function<bool(float)>& progress);
 
     /** Where the file starts on the timeline, in frames of 100 ms, by comparing the loudness of both.
         score: 1 is the same shape, 0 has nothing in common. */

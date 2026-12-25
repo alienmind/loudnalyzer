@@ -32,6 +32,9 @@ namespace norm
         std::array<double, numThirds> spectrum {};                 // mean square per third octave
         std::vector<std::array<float, numThirds>> spectrumBySecond;
         std::vector<PeakMoment> peakBySecond;
+        std::vector<std::array<float, numThirds>> crossBySecond;   // left times right, see Frame. Same seconds as the others
+        bool crossKnown = false;
+        std::array<double, 200> powerByPeak {};  // K-weighted power of the frames, by their true peak: steps of 0.5 dB from -80 dB
     };
 
     /** The frames of a whole album, by place on the timeline. Not thread safe. */
@@ -53,6 +56,9 @@ namespace norm
         /** Compact: the spectrum is stored once a second, everything in 1/100 dB. */
         void save(juce::OutputStream&) const;
         bool load(juce::InputStream&);
+        /** Left against right per band, once a second. Apart, so that older versions can still read the rest. */
+        void saveCross(juce::OutputStream&) const;
+        void loadCross(juce::InputStream&);
 
     private:
         static constexpr int maxFrames = 4 * 3600 * framesPerSecond;
@@ -68,11 +74,14 @@ namespace norm
         float wantedGainDb = 0.0f;   // what the target asks for, before any limit
         float maxGainDb = 0.0f;      // more would push the true peak over the ceiling
         float lossDb = 0.0f;         // loudness taken by the filters and the compressor
+        float liftDb = 0.0f;         // upward compression: the most it adds to a quiet moment
+        float liftedDb = 0.0f;       // and what that does for the loudness of the track
         float expectedLufs = silenceDb;
         bool limitedByPeak = false;
         std::array<float, numBands> bandDb {};         // level against loudness
         std::array<float, numBands> againstAlbumDb {}; // the same, minus the album's median
         std::array<float, numBands> reductionDb {};    // average compression, 0 or below
+        std::array<float, numBands> correlation {};    // left against right, when stats.crossKnown
         float glueDb = 0.0f;                           // the same for the glue compressor
         std::vector<Advice> advice;                    // most important first, never empty
     };
