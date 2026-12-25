@@ -1483,6 +1483,8 @@ namespace
         set(*p, LoudnalyzerProcessor::glueId, 1.0f);
         set(*p, LoudnalyzerProcessor::multibandId, 1.0f);
         p->update(true);
+        // The gain moves once more when the levels are known, so not while the meters are read.
+        waitFor([&] { const auto v = p->getView(); return std::all_of(v->album.tracks.begin(), v->album.tracks.end(), [](const Proposal& t) { return t.measured; }); });
         const auto before = measurements();
         p->player.sameLoudness = false;
         p->player.corrected = true;
@@ -1496,7 +1498,14 @@ namespace
         check(p->isHeard() && ! p->live.playing, "the player is heard, the host is stopped");
         p->update(true);
         checkNear(p->live.shortTerm, powerOf(metered, metered.getNumSamples() - 3 * 48000, 3 * 48000) - 0.691 + (metered.getNumChannels() > 1 ? 3.01 : 0.0), 1.0, "short term LUFS of what the player plays");
-        checkNear(p->live.momentary, p->live.shortTerm, 3.0, "momentary LUFS too");
+        // It moves with the song, so against the same 400 ms. The meter can be a frame or two behind.
+        auto nearest = 100.0;
+        for (int late = 0; late <= 14400; late += 480)
+        {
+            const auto played = powerOf(metered, metered.getNumSamples() - 19200 - late, 19200) - 0.691 + (metered.getNumChannels() > 1 ? 3.01 : 0.0);
+            nearest = juce::jmin(nearest, std::abs(played - p->live.momentary));
+        }
+        checkNear(nearest, 0.0, 1.0, "momentary LUFS too, dB off");
         check(p->live.peakDb > -40.0f, "and the peak");
         check(std::any_of(p->live.thirds.begin(), p->live.thirds.end(), [](const auto& t) { return t > 1.0e-6f; }), "the spectrum moves");
         checkNear(p->getLiveSeconds(), 30.9, 0.6, "the play heads follow the player");
