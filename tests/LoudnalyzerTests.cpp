@@ -630,7 +630,7 @@ namespace
         Audio album(2, one.getNumSamples());
         for (int ch = 0; ch < 2; ++ch)
             album.copyFrom(ch, 0, one, 0, 0, one.getNumSamples());
-        for (const auto& [from, to, gain] : { std::tuple(1.5, 20.5, 0.1f), std::tuple(30.0, 36.0, 0.3f) })
+        for (const auto& [from, to, gain] : { std::tuple(1.5, 20.5, 0.1f), std::tuple(30.0, 36.0, 0.06f) })
             for (int i = (int) (from * rate); i < (int) (to * rate); ++i)
                 for (int ch = 0; ch < 2; ++ch)
                     album.addSample(ch, i, (ch == 0 ? gain : -gain) * (float) std::sin(i * juce::MathConstants<double>::twoPi * 300.0 / rate));
@@ -653,6 +653,7 @@ namespace
         const auto *first = find(view->album.tracks[0]), *second = find(view->album.tracks[1]);
         check(first != nullptr && first->action.contains("310 Hz") && first->priority == Priority::high, "names the frequency that cancels all through the track");
         check(second != nullptr && second->action.contains("310 Hz"), "and one that does for some seconds");
+        check(second != nullptr && second->action.startsWith("Listen in mono at") && ! second->action.contains("flip"), "which is only a place to listen to");
         auto wide = makePlugin(rate);
         play(*wide, makeAlbum(rate));   // left and right have nothing to do with each other
         const auto wideView = wide->getView();
@@ -839,6 +840,57 @@ namespace
         {
             return std::any_of(t.advice.begin(), t.advice.end(), [&](const Advice& a) { return (a.action + a.why).contains(words); });
         };
+
+        // The rules alone, on numbers from a real album.
+        {
+            AlbumPlan made;
+            made.plan = view->album.plan;
+            Settings s;
+            for (int i = 0; i < 3; ++i)
+            {
+                Proposal t;
+                t.stats.start = 100.0;
+                t.stats.end = 200.0;
+                t.stats.lufs = -20.0f;
+                t.stats.spectrum.fill(1.0e-5);
+                for (int n = 0; n < 100; ++n)
+                    t.stats.peakBySecond.push_back({ 100.0 + n, -12.0f });
+                made.tracks.push_back(t);
+            }
+            auto& a = made.tracks[0];
+            a.limitedByPeak = true;
+            a.wantedGainDb = 6.0f;
+            a.gainDb = 2.5f;
+            a.peakDb = 3.0f;
+            for (const auto& [n, db] : { std::pair(53, -0.9f), std::pair(54, -2.2f), std::pair(55, -2.5f), std::pair(80, -3.5f) })
+                a.stats.peakBySecond[(size_t) n].db = db;
+            auto& b = made.tracks[1];
+            b.gainDb = 9.0f;
+            b.bandDb = { -5.0f, -5.0f, -30.0f, -56.0f };
+            b.againstAlbumDb = { 14.4f, 0.0f, -5.7f, -7.4f };
+            b.stats.spectrum[4] = 1.0e-2;
+            auto& c = made.tracks[2];
+            c.bandDb = { -5.0f, -5.0f, -30.0f, -50.0f };
+            c.againstAlbumDb = { 0.0f, 0.0f, 0.0f, 12.0f };
+            for (auto& level : made.spectrumDb)
+                level = -30.0f;
+            made.spectrumDb[25] = -20.0f;
+            for (int t = 18; t < numThirds; ++t)
+                made.spectrumDb[(size_t) t] = -20.0f;
+            addAdvice(made, s, -1.0);
+            for (const auto& t : made.tracks)
+                for (const auto& x : t.advice)
+                    std::cout << "    " << x.action << ". " << x.why << std::endl;
+            check(mentions(a, "2 places in the mix: 0:53 to 0:55 into the track by up to") && mentions(a, "1:20 by"),
+                  "peaks close together are one passage, from first to last");
+            check(mentions(a, "each one over -4.0 dBTP"), "and all of them have to come down");
+            check(mentions(b, "Is it meant to have so much") && ! mentions(b, "Cut about"), "a large difference is a question, not a cut");
+            check(mentions(b, "Raise about") && ! mentions(b, "High band is"), "a band nobody hears is not raised");
+            check(! mentions(c, "High band is"), "and not called too much");
+            check(mentions(b, "hiss") && ! mentions(a, "hiss"), "a large gain: listen for noise");
+            check(mentions(b, "sits here too (50 Hz)"), "a tone at 50 Hz may be hum");
+        }
+
         auto q = makePlugin(rate);
         play(*q, album, 0, (int) (60.0 * rate), false);
         const auto during = q->getView();
@@ -932,6 +984,26 @@ namespace
             const auto body = juce::JSON::parse(service.received.fromFirstOccurrenceOf("\r\n\r\n", false, false));
             check(body["model"] == "test-model" && body["messages"][1]["content"] == "prompt \"text\"", "right body");
         }
+        {
+            FakeService service("200 OK", R"({"status":"completed","output":[{"type":"reasoning","content":[],"summary":[]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hel"},{"type":"output_text","text":"lo"}]}]})");
+            ai::Client client;
+            juce::WaitableEvent finished;
+            client.ask({ service.url(), "test-model", "secret-key", ai::Account::Api::responses }, "system text", "prompt", [&](const juce::String& t, const juce::String& e)
+            {
+                text = t;
+                error = e;
+                finished.signal();
+            });
+            check(finished.wait(10000) && text == "hello" && error.isEmpty(), "OpenAI: gets the answer: " + text + error);
+            service.waitForThreadToExit(3000);
+            check(service.received.startsWith("POST /v1/responses "), "OpenAI: right address");
+            const auto body = juce::JSON::parse(service.received.fromFirstOccurrenceOf("\r\n\r\n", false, false));
+            check(body["instructions"] == "system text" && body["input"] == "prompt" && body["reasoning"]["effort"] == "low", "OpenAI: right body");
+            check(body["store"].isBool() && ! (bool) body["store"], "OpenAI: asks not to keep it");
+        }
+        check(ai::isOpenAi("https://api.openai.com/v1") && ai::isOpenAi("https://eu.api.openai.com/v1/") && ! ai::isOpenAi("https://openrouter.ai/api/v1")
+                  && ! ai::isOpenAi("https://generativelanguage.googleapis.com/v1beta/openai") && ! ai::isOpenAi("https://api.openai.com.example.com"),
+              "only OpenAI itself gets its own API");
         {
             FakeService service("401 Unauthorized", R"({"error":"bad key secret-key"})");
             ask(service.url(), text, error);

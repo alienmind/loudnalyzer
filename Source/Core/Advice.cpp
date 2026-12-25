@@ -19,53 +19,74 @@ namespace norm
             if (! p.limitedByPeak)
                 return;
 
-            // Every place that would go over the ceiling with the gain the target asks for. Places
-            // closer than 3 s are one event for whoever has to fix them.
+            // Every place that would go over the ceiling with the gain the target asks for. Peaks closer than 3 s are one
+            // passage for whoever has to fix them, but all of them hold the track back, not only the highest.
+            struct Place { PeakMoment highest; double first, last; };
             const auto wanted = juce::jmin(p.neededGainDb(), s.maxGainDb);
             const auto allowed = s.ceilingDb + p.peakDb - wanted;   // peak control takes peakDb off by itself
-            std::vector<PeakMoment> places;
-            double lastOver = -100.0;
+            std::vector<Place> places;
+            auto secondsOver = 0;
             for (const auto& m : p.stats.peakBySecond)
             {
                 if (m.db <= allowed + 0.05f)
                     continue;
-                if (m.time - lastOver > 3.0)
-                    places.push_back(m);
-                else if (m.db > places.back().db)
-                    places.back() = m;
-                lastOver = m.time;
+                ++secondsOver;
+                if (places.empty() || m.time - places.back().last > 3.0)
+                    places.push_back({ m, m.time, m.time });
+                else if (m.db > places.back().highest.db)
+                    places.back().highest = m;
+                places.back().last = m.time;
             }
             if (places.empty())
                 return;
-            std::sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.db > b.db; });
+            std::sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.highest.db > b.highest.db; });
 
             const auto shortBy = wanted - p.gainDb;
-            const auto worst = places.front().db - allowed;
+            const auto worst = places.front().highest.db - allowed;
             Advice a;
             a.priority = shortBy >= 1.0f ? Priority::high : Priority::medium;
-            if (places.size() <= 6)
+            if (places.size() <= 6 && secondsOver <= 12)
             {
                 juce::StringArray list, onTimeline;
-                for (const auto& m : places)
+                auto passages = false;
+                for (const auto& place : places)
                 {
-                    list.add(formatTime(m.time - p.stats.start) + (list.isEmpty() ? " into the track by " : " by ") + oneDecimal(m.db - allowed) + " dB");
-                    onTimeline.add(formatTime(m.time));
+                    const auto times = [&place](double offset)
+                    {
+                        const auto from = formatTime(place.first - offset), to = formatTime(place.last - offset);
+                        return from == to ? from : from + " to " + to;
+                    };
+                    const auto several = place.last > place.first;
+                    passages = passages || several;
+                    list.add(times(p.stats.start) + (list.isEmpty() ? " into the track by " : " by ") + (several ? "up to " : "")
+                             + oneDecimal(place.highest.db - allowed) + " dB");
+                    onTimeline.add(times(0.0));
                 }
-                a.action = "Turn down " + juce::String(places.size() == 1 ? "one peak" : juce::String((int) places.size()) + " peaks")
+                const juce::String one = passages ? "passage" : "peak";
+                a.action = "Turn down " + (places.size() == 1 ? "one " + one : juce::String((int) places.size()) + (passages ? " places" : " peaks"))
                          + " in the mix: " + list.joinIntoString(", ");
                 a.why = "Only " + juce::String(places.size() == 1 ? "this place stops" : "these places stop")
-                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. " + (p.peakDb > 0.0f ? "Peak control handles the rest" : "The rest fits under the ceiling") + ". On the DAW timeline: "
+                      + " the track, " + oneDecimal(shortBy) + " dB short of the target. "
+                      + (passages ? "Between two times there are several peaks: turn down each one over " + oneDecimal(allowed) + " dBTP, not only the highest. " : "")
+                      + (p.peakDb > 0.0f ? "Peak control handles the rest" : "The rest fits under the ceiling") + ". On the DAW timeline: "
                       + onTimeline.joinIntoString(", ") + ".";
             }
             else
             {
                 a.action = "Control the loudest hits in the mix by about " + oneDecimal(worst)
                          + " dB (transient shaper or limiter on that instrument), or accept a lower level";
-                a.why = "Peaks go over in " + juce::String((int) places.size()) + " places, the highest " + formatTime(places.front().time - p.stats.start)
-                      + " into the track (" + formatTime(places.front().time) + " on the DAW timeline). The track ends " + oneDecimal(shortBy) + " dB short of the target.";
+                a.why = "Peaks go over in " + juce::String(secondsOver) + " different seconds, the highest " + formatTime(places.front().highest.time - p.stats.start)
+                      + " into the track (" + formatTime(places.front().highest.time) + " on the DAW timeline). The track ends " + oneDecimal(shortBy) + " dB short of the target.";
             }
             p.advice.push_back(a);
         }
+
+        /** Where a band is this far under the loudness of its song, nobody hears a few dB more or less. */
+        constexpr float inaudibleDb = -45.0f;
+        /** Songs this far apart are usually meant to be, and an EQ does not close it. */
+        constexpr float styleDb = 8.0f;
+        /** From here on the gain brings up what was hidden under the music. */
+        constexpr float noisyGainDb = 8.0f;
 
         void adviseTone(AlbumPlan& album, size_t index, const Settings& s, bool compare)
         {
@@ -77,6 +98,9 @@ namespace norm
                 if (std::abs(difference) < 2.0f)
                     continue;
                 const auto tooMuch = difference > 0.0f;
+                const auto meant = std::abs(difference) >= styleDb;
+                if (p.bandDb[b] < inaudibleDb && (tooMuch || ! meant))
+                    continue;
 
                 // Where in the band the difference is largest.
                 const auto from = b == 0 ? 0.0 : (double) crossovers[b - 1];
@@ -108,17 +132,22 @@ namespace norm
                         other = i;
 
                 Advice a;
-                a.priority = std::abs(difference) >= 4.0f ? Priority::high : Priority::medium;
+                a.priority = ! meant && std::abs(difference) >= 4.0f ? Priority::high : Priority::medium;
                 const auto amount = juce::jlimit(1.0f, 4.0f, std::abs(difference) * 0.6f);
                 const juce::String shape = b == 0 && hz < 60.0 ? "low shelf" : b == numBands - 1 && hz > 7000.0 ? "high shelf" : "wide bell";
-                a.action = juce::String(tooMuch ? "Cut" : "Raise") + " about " + oneDecimal(amount) + " dB around " + hertz(hz) + " (" + shape + ")";
+                if (meant)
+                    a.action = "Is it meant to have so " + juce::String(tooMuch ? "much" : "little") + " around " + hertz(hz) + "? If so, leave it";
+                else
+                    a.action = juce::String(tooMuch ? "Cut" : "Raise") + " about " + oneDecimal(amount) + " dB around " + hertz(hz) + " (" + shape + ")";
                 a.why = juce::String(bandName((int) b)) + " band is " + oneDecimal(std::abs(difference)) + " dB "
-                      + (tooMuch ? "too strong" : "too weak") + " for this album";
+                      + (meant ? (tooMuch ? "above the middle of" : "below the middle of") : (tooMuch ? "too strong for" : "too weak for")) + " this album";
                 if (other != index)
                     a.why << ", and " << oneDecimal(std::abs(difference - album.tracks[other].againstAlbumDb[b])) << " dB "
                           << (tooMuch ? "above" : "below") << " track " << (int) other + 1;
                 a.why << ".";
-                if (tooMuch && s.multiband && p.reductionDb[b] < -0.2f)
+                if (meant)
+                    a.why << " That much is usually style. If not, change the balance of the instruments: an EQ does not close it.";
+                else if (tooMuch && s.multiband && p.reductionDb[b] < -0.2f)
                     a.why << " The compressor here already takes " << oneDecimal(-p.reductionDb[b]) << " dB; the mix is the better place.";
                 p.advice.push_back(a);
             }
@@ -128,9 +157,13 @@ namespace norm
             {
                 const auto at = [&p](int i) { return powerToDb(p.stats.spectrum[(size_t) i]); };
                 const auto above = at(t) - 0.25f * (at(t - 2) + at(t - 1) + at(t + 1) + at(t + 2));
-                if (above >= 10.0f && at(t) - p.stats.lufs > -20.0f)
-                    p.advice.push_back({ Priority::low, {}, "Listen for a resonance around " + hertz(thirdCentre(t)),
-                                         "It stands " + oneDecimal(above) + " dB over the frequencies next to it. Fine if it is a drone or the key of the song." });
+                if (above < 10.0f || at(t) - p.stats.lufs <= -20.0f)
+                    continue;
+                const auto mains = [t](double hz) { return hz <= thirdUpperEdge(t) && hz > thirdUpperEdge(t - 1); };
+                p.advice.push_back({ Priority::low, {}, "Listen for a resonance around " + hertz(thirdCentre(t)),
+                                     "It stands " + oneDecimal(above) + " dB over the frequencies next to it. Fine if it is a drone or the key of the song."
+                                         + (mains(50.0) || mains(60.0) ? juce::String(" Hum from the mains sits here too (") + (mains(50.0) ? "50" : "60")
+                                                                              + " Hz): that stays when the music pauses." : juce::String()) });
             }
         }
 
@@ -195,11 +228,19 @@ namespace norm
                 {
                     found = true;
                     const auto place = hz > 0.0 ? hertz(hz) : hertz(b == 0 ? 60.0 : from);
-                    p.advice.push_back({ allThrough ? Priority::high : Priority::medium, {},
-                                         "Fix the phase of what plays around " + place + ": flip one side, change its delay, or use one side of that sound on both",
-                                         "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.3 for "
-                                             + juce::String(seconds) + " s, lowest " + juce::String(lowest, 2) + " at " + formatTime(t.peakBySecond[worst].time - t.start)
-                                             + ". On a mono speaker this gets quieter or disappears, and narrowing it does not bring it back. Usual causes: wideners, chorus, doubled or delayed takes." });
+                    const auto when = formatTime(t.peakBySecond[worst].time - t.start);
+                    const juce::String causes = "Usual causes: wideners, chorus, doubled or delayed takes.";
+                    if (allThrough)
+                        p.advice.push_back({ Priority::high, {},
+                                             "Fix the phase of what plays around " + place + ": flip one side, change its delay, or use one side of that sound on both",
+                                             "Left and right cancel in the " + name + " band: correlation " + juce::String(p.correlation[b], 2) + " over the track, under -0.3 for "
+                                                 + juce::String(seconds) + " s, lowest " + juce::String(lowest, 2) + " at " + when
+                                                 + ". On a mono speaker this gets quieter or disappears, and narrowing it does not bring it back. " + causes });
+                    else
+                        p.advice.push_back({ Priority::medium, {},
+                                             "Listen in mono at " + when + " to what plays around " + place + ". Only if it gets lost there, change the delay or the widening of that sound",
+                                             "Left and right cancel in the " + name + " band for " + juce::String(seconds) + " of " + juce::String((int) power.size()) + " s, lowest correlation "
+                                                 + juce::String(lowest, 2) + ". Over the whole track it is " + juce::String(p.correlation[b], 2) + ", so do not flip a side of the whole track. " + causes });
                 }
                 else if (b == 0 && p.correlation[b] < 0.3f)
                 {
@@ -279,6 +320,10 @@ namespace norm
             adviseTone(album, i, s, compare);
             adviseStereoAndDynamics(album, p, s, medianRange, compare, false);
             const auto seconds = (int) p.stats.peakBySecond.size();
+            const auto quietGain = p.gainDb + (p.liftedDb > 0.05f ? p.liftDb : 0.0f);
+            if (quietGain >= noisyGainDb)
+                p.advice.push_back({ Priority::low, {}, "Listen to the start, the end and the quiet parts for hiss, hum and room noise",
+                                     "They get up to " + oneDecimal(quietGain) + " dB louder, like the music." });
             const auto manyPeaks = p.peakSeconds >= 5 && p.peakSeconds * 10 >= seconds;
             const auto peaksTaken = "It takes up to " + oneDecimal(p.peakDb) + " dB off in " + juce::String(p.peakSeconds) + " of " + juce::String(seconds) + " s";
             if (manyPeaks)

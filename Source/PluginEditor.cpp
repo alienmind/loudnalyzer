@@ -579,7 +579,7 @@ AiSettingsPanel::AiSettingsPanel()
         l->setColour(juce::Label::textColourId, dim);
         addAndMakeVisible(l);
     }
-    url.setTooltip("Any service that speaks the OpenAI chat API: OpenAI, Gemini, OpenRouter, or a local server on http://localhost.");
+    url.setTooltip("OpenAI, or any service that speaks its chat API: Gemini, OpenRouter, or a local server on http://localhost.");
     key.setPasswordCharacter((juce::juce_wchar) 0x2022);
     key.setTooltip("Your own key. Stored for your user on this computer, never in the DAW project.");
     model.setEditableText(true);

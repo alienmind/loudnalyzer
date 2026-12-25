@@ -45,6 +45,19 @@ namespace ai
         {
             return v.isString() ? v.toString().replaceCharacters("\r\n\t", "   ").trim().substring(0, maxLength) : juce::String();
         }
+
+        /** The answer comes in pieces, between notes about the thinking. */
+        juce::String responsesText(const juce::var& reply)
+        {
+            juce::String text;
+            if (const auto* output = reply["output"].getArray())
+                for (const auto& item : *output)
+                    if (const auto* content = item["content"].getArray(); content != nullptr && item["type"] == "message")
+                        for (const auto& part : *content)
+                            if (part["type"] == "output_text")
+                                text << part["text"].toString();
+            return text;
+        }
     }
 
     //==============================================================================
@@ -226,6 +239,15 @@ namespace ai
         return host == "127.0.0.1" || host.equalsIgnoreCase("localhost");
     }
 
+    bool isOpenAi(const juce::String& baseUrl)
+    {
+        const auto url = baseUrl.trim();
+        if (! url.startsWithIgnoreCase("https://"))
+            return false;
+        const auto host = url.substring(8).upToFirstOccurrenceOf("/", false, false).upToFirstOccurrenceOf(":", false, false);
+        return host.equalsIgnoreCase("api.openai.com") || host.endsWithIgnoreCase(".api.openai.com");   // regions: eu.api.openai.com
+    }
+
     //==============================================================================
     void Client::begin(std::function<void()> next)
     {
@@ -312,26 +334,43 @@ namespace ai
             };
             // No token limit and no temperature: services disagree on their names, and some
             // models refuse them.
+            const auto responses = account.api == Account::Api::responses || (account.api == Account::Api::byAddress && isOpenAi(account.baseUrl));
+            const juce::String path = responses ? "responses" : "chat/completions";
+            const juce::String thinking = responses ? "reasoning" : "reasoning_effort";
             auto* body = new juce::DynamicObject();
             const juce::var holder(body);
             body->setProperty("model", account.model.trim());
-            body->setProperty("messages", juce::Array<juce::var> { message("system", system), message("user", prompt) });
+            // The facts are worked out already, so long thinking costs minutes and adds little.
+            if (responses)
+            {
+                auto* effort = new juce::DynamicObject();
+                effort->setProperty("effort", "low");
+                body->setProperty(thinking, juce::var(effort));
+                body->setProperty("instructions", system);
+                body->setProperty("input", prompt);
+                body->setProperty("store", false);
+            }
+            else
+            {
+                body->setProperty(thinking, "low");
+                body->setProperty("messages", juce::Array<juce::var> { message("system", system), message("user", prompt) });
+            }
 
             juce::String error;
-            // The facts are worked out already, so long thinking costs minutes and adds little. Models that do not
-            // think refuse the word: ask those again without it.
-            body->setProperty("reasoning_effort", "low");
-            auto reply = request(account, "chat/completions", juce::JSON::toString(holder, true), 180000, error);
+            auto reply = request(account, path, juce::JSON::toString(holder, true), 180000, error);
+            // Models that do not think refuse the word: ask those again without it.
             if (error.contains("HTTP 400") || error.contains("HTTP 422"))
             {
                 error.clear();
-                body->removeProperty("reasoning_effort");
-                reply = request(account, "chat/completions", juce::JSON::toString(holder, true), 180000, error);
+                body->removeProperty(thinking);
+                reply = request(account, path, juce::JSON::toString(holder, true), 180000, error);
             }
             juce::String text;
             if (error.isEmpty())
             {
-                if (const auto* choices = reply["choices"].getArray())
+                if (responses)
+                    text = responsesText(reply);
+                else if (const auto* choices = reply["choices"].getArray())
                     if (! choices->isEmpty())
                         text = choices->getReference(0)["message"]["content"].toString();
                 if (text.isEmpty())
@@ -357,7 +396,7 @@ namespace ai
                     const auto id = item["id"].toString().trim();
                     const auto bare = id.startsWith("models/") ? id.substring(7) : id;
                     auto chat = bare.isNotEmpty();
-                    for (const auto* other : { "embed", "image", "veo", "tts", "audio", "whisper", "dall-e", "moderation", "realtime", "transcribe", "sora" })
+                    for (const auto* other : { "embed", "image", "veo", "tts", "audio", "whisper", "dall-e", "moderation", "realtime", "transcribe", "sora", "babbage", "davinci" })
                         chat = chat && ! bare.containsIgnoreCase(other);
                     if (chat)
                         models.addIfNotAlreadyThere(bare);
