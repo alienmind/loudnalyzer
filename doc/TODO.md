@@ -23,7 +23,6 @@ Only open work. What is built is in `ARCHITECTURE.md`.
   header with the plugin. Still to see: a real DAW, and FL Studio on Windows 7. If the VST3 did not load because Windows 7 lacks
   something, the VST2 will not load either: the report tells.
 - VST2 is in every Windows download since 0.2.1. Try it in a DAW: load, sound, window, a saved project, and the installer with it ticked.
-  When it is released, add it to the formats in `ABOUT.md`.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
