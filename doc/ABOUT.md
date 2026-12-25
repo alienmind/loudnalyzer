@@ -17,6 +17,25 @@ Testing is limited to Windows for now.
 
 <iframe src="https://www.youtube-nocookie.com/embed/b2PZzhNrTwg" title="Loudnalyzer in one minute" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
 
+## New in 0.2.0
+
+*25 December 2026*
+
+![The Loudnalyzer window: a click on a time in the advice marks the passage on the timeline](window.png)
+
+- **Closer to the target.** With Record on, the plugin measures each song after its own corrections, once your DAW stops, and
+  sets the gain from that instead of an estimate.
+- **Tone match and Mono repair**: small, capped corrections for a song that stands apart, or that loses sound on a mono speaker.
+- **Hear what changes**: original, corrected, or only the difference, each of them in mono too.
+- **Advice you can click.** A click on a time takes you to that passage. The timeline shows the time in the song and in your DAW.
+- **Clearer advice**, in three parts: to fix, to check by ear, and what the plugin does by itself.
+- **It knows when an album is finished.** Measure your export again and it tells you not to correct it twice.
+- **PDF report**, with your song titles and graphs for each song.
+
+In a new plugin every option is on, except the detailed timeline. Projects you saved before keep their own switches.
+
+[Download 0.2.0 for Windows](https://github.com/alienmind/loudnalyzer/releases/latest)
+
 ## How it works
 
 1. **Listen**: play the album from start to end. The audio is not changed. Tracks are told apart
