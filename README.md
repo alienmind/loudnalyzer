@@ -15,7 +15,7 @@ and you can compare original and corrected at the same volume.
 It is not a full mastering suite: there is no EQ, and it does not take part in the loudness war. Start
 from mixes you already like.
 
-Status: 0.1.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
+Status: 0.2.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
 
 ## Using it
@@ -134,7 +134,8 @@ there is no player: that mode never changes the sound.
 
 The table always has advice worked out from the measurements: which peaks hold a track back and
 by how much, which band is too strong or weak against the album and which track to compare with,
-which frequencies cancel in mono and when, balance, tracks that are already dense.
+which frequencies cancel in mono and when, balance, tracks that are already dense, and noise that a large gain brings up.
+A difference of 8 dB or more is usually style, so there it asks instead of telling you to change it.
 
 Times count from the start of the track, wherever it lies on the timeline. The timeline position is
 next to them. While you play or export in Listen, the window goes to the track being measured and shows
@@ -163,6 +164,7 @@ that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local serve
 - It sends only measurements, and only when you press the button. No audio, names or project data.
 - The key stays on this computer, never in the DAW project. On Windows it is encrypted for your user.
   On macOS it is not encrypted yet: it is in a file that only your user can read.
+- OpenAI is asked not to store the request. What a service keeps anyway is in its own terms.
 - The answers are saved with the project. They are advice: the AI changes nothing.
 
 The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).

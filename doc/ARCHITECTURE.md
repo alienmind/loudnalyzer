@@ -85,7 +85,8 @@ the recording changes meanwhile (`getChanges`) it stops and removes its folder.
 `Core/SongFiles` names the files, and after each WAV writes the other formats from it: FLAC and AIFF with JUCE, MP3 with
 LAME, which CMake fetches and builds into the plugin (`third_party/lame/config.h` is our build setting for it). Tags and
 artwork: ID3 2.3 in MP3, and as a chunk at the end of WAV and AIFF; Vorbis comments and a picture block in FLAC, put in
-after JUCE has written it. Texts and artwork path are in the project state, pattern and formats in `options.json`.
+after JUCE has written it. The panel shows loudness and true peak of every file.
+Texts and artwork path are in the project state, pattern and formats in `options.json`.
 
 A file dropped on the window takes another way:
 
@@ -101,14 +102,31 @@ Advice that compares with the album waits until the album has been heard: `makeP
 being measured, skips the track there, and compares nothing until playing stops. "Listening" means
 that measurements came in during the last second, because some hosts just stop calling after an export.
 
-`Core/Advice.cpp` holds the rules. `Ai/Engineer` sends the same facts to an OpenAI compatible
-`/chat/completions`, with `prompts/mastering_engineer.md` as the system prompt. It lists the
+`Core/Advice.cpp` holds the rules:
+
+- **Peaks**: every second over what the target allows. Seconds closer than 3 s are one passage, named from first to last,
+  because all its peaks hold the track back. More than 6 places or 12 seconds: control the hits, or accept less.
+- **Tone**: 2 dB off the album's median gives a cut or a raise of 4 dB at most. From 8 dB on it is taken for style and becomes a
+  question. A band more than 45 dB under the loudness of its song gets no EQ advice: nobody hears that.
+- **Resonance**: one third octave 10 dB over its neighbours. At 50 and 60 Hz it says that it can be hum. A third octave cannot tell
+  hum from a bass note.
+- **Mono**: correlation under -0.3 all through is a phase fault. Only for some seconds, it is a place to listen to in mono.
+- **Noise**: the quiet parts get 8 dB louder or more, upward compression included.
+
+`Ai/Engineer` sends the same facts, with these findings in them, so an AI that agrees is no second opinion. OpenAI itself gets them through
+its Responses API, with `store: false` because it keeps requests otherwise. All others get an OpenAI compatible
+`/chat/completions`. Both with `prompts/mastering_engineer.md` as the system prompt. It lists the
 models with the key, asks for JSON, and drops what is malformed. The user sees only the
 HTTP status of an error. By hand it goes through `getOwnRequest` and `useOwnAnswer`: the same prompt and facts with
 `prompts/own_analysis.md` in front, and the answer through the same check. No redirects are followed. https only, except this computer.
 
 The account is in `AlienMind/Loudnalyzer/ai.json` under `%APPDATA%` on Windows, with the key encrypted
 by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not encrypted.
+
+## Releases
+
+`release.yml` builds and tests each version, and a tag `v*` publishes it. The Windows 7 version is the same code with JUCE 7.
+`tools/loudnalyzer-diagnose.cmd`, a file of the release, tells why a DAW does not find the plugin.
 
 ## State
 

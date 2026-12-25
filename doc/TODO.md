@@ -1,27 +1,39 @@
 # TODO
 
-## First
+Only open work. What is built is in `ARCHITECTURE.md`.
 
-- Try v0.1.0 in Live: the window follows the track during an export with Record on; Upward compression, A against B on
-  a track that falls short; Export as split tracks. The stereo hints were seen there on a real album. Then an export in Correct the sound, saving and
+## Built, still to be tried
+
+- Peak control: built and passes its tests. On a real album track 1 came out at -13.8 LUFS, -14.0 expected, under the ceiling. Still
+  open: Result against Expected on the other tracks, and the sound: A against B with Match volume where it takes 3 dB. Do hits
+  lose punch?
+- In Live: Export as split tracks with a real album, the window following the track during an export with Record on, saving and
   reopening the set, and that the space bar still starts Live.
-- Peak control in Live, on the real album: A against B with Match volume on songs 1, 2, 3, 5 and 6. Do hits lose punch? Does
-  Result match Expected? Then with Upward compression on too. Only tested without a DAW so far.
 - The player in other DAWs: some stop calling plugins that get no sound. The window says so. Seen working in
   Live on Windows: click to play while stopped, A/B, and silence as soon as Live plays.
-- Ask AI engineer in Live with a whole album: time it now that it asks for short thinking, and judge the answers. Seen
-  so far: the key is accepted. Two tracks, outside the plugin: gemini-4-neon 14.5 s (29.5 s before), gemini-4-helium 4 s.
-- Run the AU and VST3 on a Mac. macOS is off in CI for now, except when started by hand: GitHub often has no runner
-  free. So v0.1.0 has no macOS files: the site and README must say so.
+- Ask AI engineer with a real key: OpenAI, which gets its own API since 0.2.0 and was only tested against a stand-in, and Gemini with
+  a whole album: time and quality. By hand, with ChatGPT and a whole album, it works.
+- Run the AU and VST3 on a Mac. macOS is off in CI, except when started by hand: GitHub often has no runner free.
 - A Windows 7 user reports that FL Studio finds neither version. Waiting for the report of
   `tools/loudnalyzer-diagnose.cmd`, itself not yet run on a real Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
+- Try both installers on a clean machine.
+
+## Next, in this order
+
+1. Measure the corrected sound from the recording (step 1 of the plan below).
+2. Switch off per song: only the gain (step 2).
+3. Hear the difference: a third button next to A and B that plays only what was changed.
+4. Mono repair (step 3).
+5. Tone match (step 4).
+6. Report as PDF.
+7. Titles in the table. Today they are only in the panel of the split files.
 
 ## Plan: more mastering, without going back to the mix
 
-Nothing here is decided or started. The measure for each: does it make an album of good mixes neater without anyone
+Nothing here is started. The measure for each: does it make an album of good mixes neater without anyone
 hearing it work? Each one off by default, with a cap, one fixed setting per song, and heard in A/B.
 
 From the maintainer's own album (12 songs, target -14 LUFS, everything optional off): 10 songs stay short because of peaks, by
@@ -67,8 +79,7 @@ Two different jobs, so not one answer:
    - Show the mono loss per band in dB instead of only the correlation. A button to hear A and B in mono.
 4. **Tone match.** Three or four wide, fixed, minimum phase filters per song, 2 dB at most, before the compressors.
    - Aim for the edge of what is normal in this album, not for the median. Inside that range do nothing.
-   - Over some 8 dB of difference it is meant: do nothing and ask. The tone advice should do the same now, it still says
-     "Cut about 4 dB" there.
+   - Over some 8 dB of difference it is meant: do nothing and ask, as the advice does.
    - Multiband already answers the same excess. Tone match takes the steady part, Multiband only what is left, or the
      same fault is corrected twice.
    - Needs three songs at least. With fewer there is no album to compare with.
@@ -88,11 +99,10 @@ Two different jobs, so not one answer:
 
 ### Smaller things a mastering engineer would miss
 
-- **Hear the difference**: a third button next to A and B that plays only what was changed. The most honest check of all of the above.
 - **Dither** for 16 bit files in Export as split tracks. It writes 24 bit now.
 - **Own AI analysis**: the maintainer compares other models by hand. When one is better, add it as a service in AI settings.
-- **Report** per song after export: loudness, true peak, clipped samples.
-- **Report as PDF** (idea of the maintainer, after 0.1.0): the table, all recommendations, and per track a picture of the
+- **Clipped samples** per song, next to the loudness and true peak that the panel of the split files shows.
+- **Report as PDF** (idea of the maintainer): the table, all recommendations, and per track a picture of the
   graph around each peak or band that is named, with the place marked. JUCE cannot write PDF, so it needs a small writer:
   text and JPEG pictures are enough. The pictures come from the panels that exist, drawn off screen.
 
@@ -103,13 +113,10 @@ Two different jobs, so not one answer:
   the peak measured in Apply to raise the gain on a second pass.
 - Expected loudness was up to 0.4 dB too high in the tests. Correct it from the Result too.
 
-## Export helper (asked for)
+## Export from Live itself
 
-Goal: one file per track, without selecting and exporting each one by hand in Live. Options, to
-decide after a look at what each really allows:
+Export as split tracks does the job. Only when someone needs Live's own export, to look at:
 
-- **Done: Export as split tracks** writes them from the recorded sound. To try in Live. An exported album, or one
-  file per track, can also be dropped on the window. To try: in Live and on a Mac, with a real export.
 - **Live, today, when each song is on its own Live track**: export with Rendered Track set to All
   Individual Tracks and Include Return and Main Effects on. Gives a file per track, but each is as
   long as the selection. Try it with the plugin on Main. Every pass is silent where the other songs
@@ -154,16 +161,13 @@ Neither now. The extension only for gapless albums and song names. Satellites ar
     the clip is not +2 dB at the end. Measure again afterwards.
   - Finer: put the plugin on single tracks or stems and compare those, for real clash detection.
     The master alone cannot tell which instrument clashes.
-- Offline analysis without Live: drop audio files on the window. Same Analyser, any DAW.
+- Fill the table from files dropped on the window, without a DAW playing. Today they are only cut and measured there.
 - Cuts by hand, for albums without silence between the tracks.
-- Name the tracks.
 
 ## Release
 
-- v0.1.0 also brings the diagnostics script, `tools/loudnalyzer-diagnose.cmd`: as a file of the release and inside both
-  Windows 7 zips. The workflow does it. Check that it is there.
 - An About panel with the version. Ask the designer for an icon with fewer bars for small sizes.
-- Try both installers on a clean machine. Signing: Windows, Apple Developer ID and notarization, PACE for AAX.
+- Signing: Windows, Apple Developer ID and notarization, PACE for AAX.
 - macOS: keep the AI key in the Keychain instead of a plain file. Check that hosts do not ask for
   the password every time: the Keychain gives access per application, and here that is the DAW.
 - Trademark check of the name.
