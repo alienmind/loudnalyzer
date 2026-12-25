@@ -45,9 +45,11 @@ namespace norm
         float highCutHz = 18000.0f;
         bool multiband = true;
         float maxCompressionDb = 2.0f;  // per band, glue included
-        bool glue = false;              // one more slow compressor over all bands together
-        bool upward = false;            // lifts what lies under the peaks of tracks that stay short of the target
-        bool peakControl = false;       // lets tracks that stay short go over the ceiling, for the limiter to take off
+        bool glue = true;               // one more slow compressor over all bands together
+        bool upward = true;             // lifts what lies under the peaks of tracks that stay short of the target
+        bool monoRepair = true;         // brings back what cancels between left and right, in the band where it does
+        bool toneMatch = true;          // a small fixed EQ for songs that stand apart from the album
+        bool peakControl = true;        // lets tracks that stay short go over the ceiling, for the limiter to take off
         float silenceLufs = -60.0f;
         float minGapSeconds = 1.0f;
 
@@ -67,13 +69,15 @@ namespace norm
         float maxGainDb = 12.0f;          // beyond this the mix needs attention, not a plugin
         float limiterReleaseMs = 100.0f;
         float splitSilenceSeconds = 0.1f;
+        float toneMaxDb = 2.0f;           // tone match: the most it changes a band
 
         auto all() const
         {
             return std::tie(targetLufs, ceilingDb, edgeFilters, lowCutHz, highCutHz, multiband, maxCompressionDb, glue,
                             silenceLufs, minGapSeconds, bandToleranceDb, bandSharePercent, bandOverRatio, bandPeakRatio, bandLoudPercent,
                             bandAttackMs, bandReleaseMs, glueRatio, gluePercent, glueMs, glueLowCutHz, maxGainDb, limiterReleaseMs,
-                            splitSilenceSeconds, upward, upwardMaxDb, upwardRatio, upwardReleaseMs, peakControl, peakMaxDb);
+                            splitSilenceSeconds, upward, upwardMaxDb, upwardRatio, upwardReleaseMs, peakControl, peakMaxDb,
+                            monoRepair, toneMatch, toneMaxDb);
         }
         bool operator==(const Settings& o) const { return all() == o.all(); }
         bool operator!=(const Settings& o) const { return ! (*this == o); }
@@ -92,6 +96,10 @@ namespace norm
         std::array<BandPlan, numBands> bands {};
         float glueThresholdDb = 0.0f;   // before the gain, like those of the bands
         float liftDb = 0.0f;            // upward compression: the most it adds, 0 is off
+        bool gainOnly = false;          // the user wants the sound of this song left alone
+        std::array<float, numBands> toneDb {};     // tone match: a fixed EQ
+        std::array<float, numBands> monoShare {};  // mono repair: how much of the turned side goes into the middle
+        std::array<float, numBands> monoGain { 1.0f, 1.0f, 1.0f, 1.0f };   // and what keeps the band as loud as it was
     };
 
     /** Upward compression: what is added to a peak, in dB. It works down from the ceiling and never reaches it. */
@@ -107,6 +115,7 @@ namespace norm
         std::array<TrackPlan, maxTracks> tracks {};
         std::array<float, numBands - 1> crossovers { 150.0f, 800.0f, 4500.0f };
         bool edgeFilters = false, multiband = false, glue = false;
+        bool toneMatch = false, monoRepair = false;   // at least one track uses it
         float lowCutHz = 25.0f, highCutHz = 18000.0f;
         float maxCompressionDb = 2.0f, ceilingDb = -1.0f;
         float bandAttackMs = 30.0f, bandReleaseMs = 250.0f, limiterReleaseMs = 100.0f;
@@ -167,8 +176,22 @@ namespace norm
         static Biquad lowPass(double hz, double sampleRate, double q = 0.70710678118654752);
         static Biquad highPass(double hz, double sampleRate, double q = 0.70710678118654752);
         static Biquad allPass(double hz, double sampleRate, double q = 0.70710678118654752);
+        static Biquad bell(double hz, double sampleRate, double q, double db);
+        static Biquad shelf(double hz, double sampleRate, double db, bool high);
         static Biquad kShelf(double sampleRate);     // BS.1770 stage 1
         static Biquad kHighPass(double sampleRate);  // BS.1770 stage 2
+    };
+
+    /** The filters of tone match, one per band: wide, without a corner of their own. At 0 dB they change no bit. */
+    std::array<Biquad, numBands> toneFilters(const std::array<float, numBands - 1>& crossovers, const std::array<float, numBands>& db, double sampleRate);
+
+    /** Turns everything by a quarter of a circle against its twin: two rows of all-pass filters, both flat, 90 degrees apart
+        from 0.1 to 99.9 % of half the sample rate. */
+    struct QuarterTurn
+    {
+        struct State { std::array<std::array<double, 4>, 4> memory {}; double last = 0.0; };
+        static double straight(double x, State&);
+        static double turned(double x, State&);
     };
 
     /** Finds peaks between the samples: 4 times oversampling with a 12 tap filter per phase. */

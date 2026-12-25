@@ -183,7 +183,9 @@ namespace norm
         // The louder one is turned down, never the other one up: that could clip.
         const auto louder = sameLoudness.load(std::memory_order_relaxed) ? change.load(std::memory_order_relaxed) : 0.0f;
         const auto wantedA = dbToGain(juce::jmin(0.0f, louder)), wantedB = dbToGain(juce::jmin(0.0f, -louder));
-        const auto wantedSide = corrected.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedOnly = difference.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedFold = mono.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedSide = wantedOnly > 0.0f || corrected.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -218,6 +220,8 @@ namespace norm
                     heardRequest = wanted;
                     fade = 0.0f;
                     side = wantedSide;
+                    only = wantedOnly;
+                    fold = wantedFold;
                     gainA = wantedA;
                     gainB = wantedB;
                 }
@@ -233,12 +237,21 @@ namespace norm
 
             fade = juce::jlimit(0.0f, 1.0f, fade + (playing.load(std::memory_order_relaxed) ? step : -step));
             side += speed * (wantedSide - side);
+            only += speed * (wantedOnly - only);
+            fold += speed * (wantedFold - fold);
             gainA += speed * (wantedA - gainA);
             gainB += speed * (wantedB - gainB);
+            float sound[2];
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const auto a = block.a[ch][offset] * gainA, b = (block.b[ch][offset] + only * (block.c[ch][offset] - block.b[ch][offset])) * gainB;
+                sound[ch] = a + side * (b - a);
+            }
+            const auto middle = channels > 1 ? 0.5f * (sound[0] + sound[1]) : sound[0];
             for (int ch = 0; ch < channels; ++ch)
             {
-                const auto a = block.a[juce::jmin(ch, 1)][offset] * gainA, b = block.b[juce::jmin(ch, 1)][offset] * gainB;
-                data[ch][i] += fade * (a + side * (b - a) - data[ch][i]);
+                const auto now = sound[juce::jmin(ch, 1)];
+                data[ch][i] += fade * (now + fold * (middle - now) - data[ch][i]);
             }
             heard.store((double) (block.position + offset) / sampleRate, std::memory_order_relaxed);
             ++offset;
@@ -455,11 +468,26 @@ namespace norm
                 outRate = rate;
                 original.prepare(outRate, numChannels);
                 processed.prepare(outRate, numChannels);
+                untouched.prepare(outRate, numChannels);
                 for (auto& r : resampler)
                     r.reset();
                 outPosition = (juce::int64) ((from - runIn) * outRate);
                 tapePosition = (juce::int64) ((from - runIn) * tapeRate);
             }
+        }
+
+        // The same way through all filters that shift the phase, but nothing works. What is left when it is taken away from the
+        // corrected sound is then the work, and not the way.
+        auto idle = now;
+        idle.maxCompressionDb = 0.0f;
+        idle.ceilingDb = 60.0f;
+        for (auto& t : idle.tracks)
+        {
+            t.toneDb = {};
+            for (auto& share : t.monoShare)
+                share = juce::jmin(share, 1.0e-9f);   // not 0: the filters of mono repair stay in the way, and add nothing
+            t.monoGain.fill(1.0f);
+            t.liftDb = 0.0f;
         }
 
         const auto enough = juce::jlimit(8, numPlayed - 1, (int) (0.25 * outRate) / blockSize);
@@ -472,6 +500,7 @@ namespace norm
             auto& block = playedBlocks[(size_t) start1];
             float* a[2] = { block.a[0], block.a[1] };
             float* b[2] = { block.b[0], block.b[1] };
+            float* c[2] = { block.c[0], block.c[1] };
             if (tapeRate == outRate)
             {
                 readTape(outPosition, blockSize, a);
@@ -490,10 +519,17 @@ namespace norm
                 tapePosition += used;
             }
             for (int ch = 0; ch < 2; ++ch)
+            {
                 std::copy_n(a[ch], blockSize, b[ch]);
+                std::copy_n(a[ch], blockSize, c[ch]);
+            }
             const auto seconds = (double) outPosition / outRate;
             original.process(a, numChannels, blockSize, seconds, now, false);
             processed.process(b, numChannels, blockSize, seconds, now, true);
+            untouched.process(c, numChannels, blockSize, seconds, idle, true);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < blockSize; ++i)
+                    c[ch][i] = b[ch][i] - c[ch][i];
 
             for (int band = 0; band < numBands; ++band)
                 block.work.bands[(size_t) band] = processed.getBandReduction(band);

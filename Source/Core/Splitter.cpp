@@ -309,12 +309,94 @@ namespace norm
         return result;
     }
 
-    SplitResult exportRecorded(Player& player, const AlbumPlan& album, const std::vector<float>& loudness, const Settings& settings,
-                               const FileOptions& options, const juce::File& parent, const std::function<bool(float)>& progress)
+    /** Runs a piece of the recording through a new Chain, as an export would. use gets what comes out, and its place in the
+        piece, and returns false to stop. False when it was stopped or the recording changed. */
+    static bool runRecorded(Player& player, const Plan& plan, double start, double end,
+                            const std::function<bool(const float* const*, int, juce::int64)>& use)
     {
         constexpr double runIn = 1.5;      // for the compressors to settle, as in the Player
         constexpr int blockSize = 4096;
+        const auto changes = player.getChanges();
+        const auto rate = player.getRecordedRate();
+        const auto channels = juce::jlimit(1, 2, player.getNumChannels());
+        if (rate <= 0.0)
+            return false;
+        std::vector<float> second;
+        auto secondIndex = -1;
+        const auto framesPerChunk = (juce::int64) juce::roundToInt(rate);
+        juce::AudioBuffer<float> block(channels, blockSize);
+        Chain chain;
+        chain.prepare(rate, channels);
+        const auto from = (juce::int64) std::llround(start * rate), to = (juce::int64) std::llround(end * rate);
+        const auto latency = chain.getLatency();
+        for (auto at = from - (juce::int64) (runIn * rate); at < to + latency;)
+        {
+            // Before 0 there is no timeline, so no block may lie across it.
+            const auto n = (int) juce::jmin((juce::int64) blockSize, to + latency - at, at < 0 ? -at : (juce::int64) blockSize);
+            for (int i = 0; i < n; ++i)
+            {
+                const auto position = at + i;
+                const auto index = position < 0 ? -1 : (int) (position / framesPerChunk);
+                if (index != secondIndex)
+                {
+                    secondIndex = index;
+                    if (! player.readSecond(index, second))
+                        second.clear();   // not recorded: silence, outside the song
+                }
+                const auto place = position < 0 ? 0 : (size_t) (position % framesPerChunk) * 2;
+                for (int ch = 0; ch < channels; ++ch)
+                    block.setSample(ch, i, second.empty() ? 0.0f : second[place + (size_t) ch]);
+            }
+            if (player.getChanges() != changes)
+                return false;
+            chain.process(block.getArrayOfWritePointers(), channels, n, (double) at / rate, plan, true);
 
+            const auto skip = (int) juce::jlimit((juce::int64) 0, (juce::int64) n, from - (at - latency));
+            const float* out[2] = { block.getReadPointer(0, skip == n ? 0 : skip), block.getReadPointer(channels - 1, skip == n ? 0 : skip) };
+            if (! use(out, n - skip, at - latency + skip - from))
+                return false;
+            at += n;
+        }
+        return true;
+    }
+
+    bool measureShaped(Player& player, const Plan& plan, const TrackStats& song, int track, Shaped& shaped, const std::function<bool()>& keepGoing)
+    {
+        if (! player.hasAll(song.start, song.end))
+            return false;
+        // Everything but the gain, and what works after it.
+        auto before = plan;
+        before.ceilingDb = 60.0f;
+        for (auto& t : before.tracks)
+            t.gainDb = t.liftDb = 0.0f;
+        Analyser analyser;
+        const auto channels = juce::jlimit(1, 2, player.getNumChannels());
+        analyser.prepare(player.getRecordedRate(), channels);
+        AlbumMap map;
+        Frame f;
+        if (! runRecorded(player, before, song.start, song.end, [&](const float* const* out, int n, juce::int64 at)
+        {
+            if (n > 0)
+                analyser.push(out, channels, n, at, false);
+            while (analyser.pop(f))
+                map.add(f);
+            return keepGoing();
+        }))
+            return false;
+        TrackStats t;
+        t.end = song.end - song.start;
+        map.measure(t);
+        if (t.lufs <= silenceDb)
+            return false;
+        shaped = { shapeKey(song, plan, track), t.lufs, t.truePeakDb, t.powerByPeak, t.peakBySecond };
+        for (auto& m : shaped.peakBySecond)
+            m.time += song.start;
+        return true;
+    }
+
+    SplitResult exportRecorded(Player& player, const AlbumPlan& album, const std::vector<float>& loudness, const Settings& settings,
+                               const FileOptions& options, const juce::File& parent, const std::function<bool(float)>& progress)
+    {
         SplitResult result;
         result.followsTable = true;
         const auto fail = [&result](const juce::String& error)
@@ -357,10 +439,6 @@ namespace norm
             return fail("Could not make a folder in " + parent.getFullPathName());
         result.folder = folder;
 
-        std::vector<float> second;
-        auto secondIndex = -1;
-        const auto framesPerChunk = (juce::int64) juce::roundToInt(rate);
-        juce::AudioBuffer<float> block(channels, blockSize);
         for (auto& song : songs)
         {
             const auto info = infoFor(options, song, (int) album.tracks.size(), {});
@@ -377,58 +455,30 @@ namespace norm
                 return fail(failed);
             stream.release();   // the writer owns it now
 
-            Chain chain;
-            chain.prepare(rate, channels);
             Analyser analyser;
             analyser.prepare(rate, channels);
             AlbumMap map;
             Frame f;
-            const auto from = (juce::int64) std::llround(song.start * rate), to = (juce::int64) std::llround(song.end * rate);
-            const auto latency = chain.getLatency();
-            for (auto at = from - (juce::int64) (runIn * rate); at < to + latency;)
+            juce::String problem;
+            const auto complete = runRecorded(player, album.plan, song.start, song.end, [&](const float* const* out, int n, juce::int64 at)
             {
-                if (! progress((float) ((done + (1.0 - encoding) * juce::jmax(0.0, (double) (at - from) / rate)) / total)))
-                {
-                    writer = nullptr;
-                    return fail("Stopped");
-                }
-                // Before 0 there is no timeline, so no block may lie across it.
-                const auto n = (int) juce::jmin((juce::int64) blockSize, to + latency - at, at < 0 ? -at : (juce::int64) blockSize);
-                for (int i = 0; i < n; ++i)
-                {
-                    const auto position = at + i;
-                    const auto index = position < 0 ? -1 : (int) (position / framesPerChunk);
-                    if (index != secondIndex)
-                    {
-                        secondIndex = index;
-                        if (! player.readSecond(index, second))
-                            second.clear();   // not recorded: silence, outside the song
-                    }
-                    const auto place = position < 0 ? 0 : (size_t) (position % framesPerChunk) * 2;
-                    for (int ch = 0; ch < channels; ++ch)
-                        block.setSample(ch, i, second.empty() ? 0.0f : second[place + (size_t) ch]);
-                }
-                if (player.getChanges() != changes)
-                {
-                    writer = nullptr;
-                    return fail("The recording changed meanwhile. Stop the DAW and try again");
-                }
-                chain.process(block.getArrayOfWritePointers(), channels, n, (double) at / rate, album.plan, true);
-
-                const auto skip = (int) juce::jlimit((juce::int64) 0, (juce::int64) n, from - (at - latency));
-                if (skip < n)
-                {
-                    const float* out[2] = { block.getReadPointer(0, skip), block.getReadPointer(channels - 1, skip) };
-                    if (! writer->writeFromFloatArrays(out, channels, n - skip))
-                    {
-                        writer = nullptr;
-                        return fail(failed);
-                    }
-                    analyser.push(out, channels, n - skip, at - latency + skip - from, false);
-                    while (analyser.pop(f))
-                        map.add(f);
-                }
-                at += n;
+                if (! progress((float) ((done + (1.0 - encoding) * juce::jmax(0.0, (double) at / rate)) / total)))
+                    problem = "Stopped";
+                else if (n > 0 && ! writer->writeFromFloatArrays(out, channels, n))
+                    problem = failed;
+                if (problem.isNotEmpty())
+                    return false;
+                if (n > 0)
+                    analyser.push(out, channels, n, at, false);
+                while (analyser.pop(f))
+                    map.add(f);
+                return true;
+            });
+            // Also when it changed between two songs.
+            if (! complete || player.getChanges() != changes)
+            {
+                writer = nullptr;
+                return fail(problem.isNotEmpty() ? problem : "The recording changed meanwhile. Stop the DAW and try again");
             }
             if (! writer->flush())
             {

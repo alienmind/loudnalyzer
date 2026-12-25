@@ -12,10 +12,10 @@ Put it last on the master channel and play the album once. It finds the tracks, 
 each one **one fixed gain**, changed only in the silence between tracks. Compression is gentle and capped,
 and you can compare original and corrected at the same volume.
 
-It is not a full mastering suite: there is no EQ, and it does not take part in the loudness war. Start
+It is not a full mastering suite: there is no EQ to turn by hand, and it does not take part in the loudness war. Start
 from mixes you already like.
 
-Status: 0.1.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
+Status: 0.2.0. Testing is limited to Windows for now. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
 
 ## Using it
@@ -36,10 +36,19 @@ When you export, turn off Normalize in the DAW: it would change the levels again
 the master at 0 dB: it comes after the plugin. If you move a song on the timeline, press
 **Reset measurement** and listen again. It forgets everything measured and keeps your options.
 
-If a song has a long silence inside, it shows up as two tracks: right-click, Join with next track.
+Right-click a track in the table for more:
+
+- **Join with next track**: when a song has a long silence inside, it shows up as two tracks.
+- **Type the title**: the table, Copy all, the PDF and the split files use it. A double click on a title edits it.
+- **Only the gain for this track**: no filters, compression, repair or tone match. For the interlude that is meant to sound
+  different.
+
+With **Record** on, the gains are exact: once the DAW stops, the plugin measures each recorded song as it leaves the
+filters and compressors, and corrects its gain. This takes some seconds per song. Without a recording the gains are estimates, usually within
+half a dB. A song whose rumble is cut away often gets more gain this way.
 
 **Export as split tracks** writes one corrected WAV per track straight from the recorded sound, without
-the silence around it and without an export from the DAW. It needs **Record**: switch it on, then play or
+the silence around it and without an export from the DAW. It needs **Record**, which is on in a new Loudnalyzer: play or
 export the album once in 1 Listen. The files are 24 bit, at the rate of the project, in a new folder.
 
 - **File names** follow a pattern: pick a common one, or write your own with `%n` track number, `%N` number of tracks,
@@ -63,17 +72,25 @@ at the same rate and bit depth. Nothing is overwritten. The panel shows the loud
 **Copy all** puts everything on the clipboard: the table, all recommendations of every track, and what the AI engineer says
 about the whole album. It pastes into a spreadsheet.
 
+**PDF report** saves the same to read, print or send, with a page part for each track: its loudness over time with the peaks that hold
+it back, and its spectrum against the album with the frequencies that the advice is about.
+
 | Control | What it does |
 |---|---|
 | Target | Integrated loudness for every track. A profile fills in target and ceiling |
 | Ceiling | True peak limit, your headroom. A track that would go over is raised less |
-| Peak control | Off by default. For tracks that a few peaks keep short of the target: raises them further and lets the limiter take those peaks off, by 3 dB at most. Tracks that reach the target are not touched. With Upward compression on too, it goes first |
-| Upward compression | Off by default. For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
+| Peak control | For tracks that a few peaks keep short of the target: raises them further and lets the limiter take those peaks off, by 3 dB at most. Tracks that reach the target are not touched. With Upward compression on too, it goes first |
+| Upward compression | For tracks whose peaks hit the ceiling before the track is loud enough: lifts everything under the peaks, by 3 dB at most, and leaves the peaks alone. Tracks that reach the target are not touched |
 | Low and high cut | 12 dB per octave, the same for the whole album |
 | Multiband | Gentle 4 band compression. Bands come from the album's spectrum. A track gets more of it where it stands out from the album |
-| Glue | Off by default. One slow compressor over the whole sound, for the louder half of each song. Not needed when a glue compressor already sits before Loudnalyzer |
+| Glue | One slow compressor over the whole sound, for the louder half of each song. Switch it off when a glue compressor already sits before Loudnalyzer |
+| Mono repair | For songs where left and right cancel on a mono speaker: puts part of the sides into the middle, turned so that it cannot cancel, only in the bands that need it. They get a little narrower in stereo |
+| Tone match | A small fixed EQ for a song that is darker, brighter or bassier than the rest of the album: 2 dB at most, and only up to the edge of what the others do. From 8 dB on it is taken for style and left alone. Needs 3 songs |
 | Max compression | Multiband and Glue together never turn a band down by more than this. 2 dB by default |
 | Silence below, Shortest gap | What counts as a cut between tracks |
+
+All switches for the sound are on in a new Loudnalyzer. Each one only works on songs that need it, except the cuts, Multiband and Glue, which
+work gently on all. A project saved before a switch existed keeps it off, so it sounds as it did.
 
 **Advanced** opens the rest. The defaults are meant to be left alone, and Reset brings them back.
 Max compression and the ceiling hold whatever is set here.
@@ -90,12 +107,12 @@ Max compression and the ceiling hold whatever is set here.
 | Take off peaks at most | 3 dB | Peak control. More than this can be heard |
 | Upward: Lift at most, Ratio | 3 dB, 2 : 1 | Counted down from the ceiling. A higher ratio makes the track denser |
 | Upward: Release | 150 ms | How soon the lift is back after a peak |
+| Tone match: Change at most | 2 dB | For each of the four bands |
 | Raise at most | 12 dB | Beyond this the mix is the better place |
 | Limiter release | 100 ms | How soon the limiter lets go after a peak |
 | Silence kept | 0.1 s | On both sides of a track in Export as split tracks |
 
-Your options are remembered: a new Loudnalyzer starts with the ones you last chose, always in 1 Listen and with
-Record off. A saved project keeps its own.
+Your options are remembered: a new Loudnalyzer starts with the ones you last chose, always in 1 Listen. A saved project keeps its own.
 
 **Profiles** fill in target and ceiling for where you publish. The choice is saved with the project,
 and turns to Custom when you change either number.
@@ -118,32 +135,44 @@ should not work. With it, the limiter takes off what was planned. The meter turn
 
 ## Comparing original and corrected
 
-Switch on **Record** above the graph, then play or export the album in 1 Listen. After that choose
+**Record** above the graph is on in a new Loudnalyzer. Play or export the album in 1 Listen. After that choose
 2 Correct the sound and, with the DAW stopped, click any place in the graph to hear it from there. In 1 Listen
 there is no player: that mode never changes the sound.
 
 - **A Original** and **B Corrected** change at once, at the same place. B is what an export would give
   with the settings of this moment, so you can turn a knob and listen.
-- **Match volume** is off: you hear the real difference, volume included. Switch it on to play both equally
-  loud, and hear only what the compression does to the tone. The export does not change.
+- **C Difference** plays only what the correction changes in the sound: B without A. Hear what the compressors take away, and what
+  Mono repair or Tone match add. Silence means that only the gain works there. The low and high cut are not part of it.
+- **Mono** plays A, B or C as a mono speaker does, like many phones. What gets much quieter then cancels between left and right. Compare
+  A and B in mono to hear what Mono repair does. The export stays stereo.
+- **Match volume** is on: both play equally loud, so you hear only what the correction does to the tone. Switch it off to hear
+  the real difference, volume included. The export does not change.
 - As soon as the DAW plays or exports, the player is silent. It can never end up in your export.
-- Record is off by default. It takes about 1 GB per hour, in a temporary file on your computer, which is
+- Record takes about 1 GB per hour, in a temporary file on your computer, which is
   deleted when you switch it off, press Reset measurement or close the project. Silence takes no room.
 
 ## Recommendations
 
 The table always has advice worked out from the measurements: which peaks hold a track back and
 by how much, which band is too strong or weak against the album and which track to compare with,
-which frequencies cancel in mono and when, balance, tracks that are already dense.
+which frequencies cancel in mono and when, balance, tracks that are already dense, and noise that a large gain brings up.
+A difference of 8 dB or more is usually style, so there it asks once for the whole album instead of telling you to change it.
+
+The list has three parts. **To fix**: do this in the mix. **To check by ear**: a question, leave it if you like what you hear.
+**What the plugin does**: nothing to do for you.
+
+Measured an album that Loudnalyzer already exported? When its tracks are at the target, or under it with their peaks at the ceiling, the
+window says that the **album looks finished**. Do not correct it again: that processes the sound twice. To change something, go back to the mix.
 
 Times count from the start of the track, wherever it lies on the timeline. The timeline position is
-next to them. While you play or export in Listen, the window goes to the track being measured and shows
+next to them. **Click a time**, in the advice or in the table, to go there: the graph zooms in and marks the place, and in
+2 Correct the sound it plays from two seconds before. It cannot move the play head of the DAW. While you play or export in Listen, the window goes to the track being measured and shows
 what can be told so far. The rest comes when the track ends, and nothing is compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
 was not played from start to end says so.
 
 ## What you see
 
-- **Album**: all songs, sized to fit. If playback runs on in silence, the graph stays on the songs.
+- **Album**: all songs, sized to fit. Under it the time inside each song and the time on the DAW timeline. Point at the graph to read both. If playback runs on in silence, the graph stays on the songs.
   **Detail** draws every pixel with scales: the loudest moments (light), the average (solid) and where
   the gain puts the loudest (amber line). Both show the same measurements. Zoom with the mouse wheel or with
   **-** and **+**, move sideways with Shift and the wheel, and go back with **All**.
@@ -163,6 +192,7 @@ that speaks the OpenAI chat format (OpenAI, Gemini, OpenRouter, or a local serve
 - It sends only measurements, and only when you press the button. No audio, names or project data.
 - The key stays on this computer, never in the DAW project. On Windows it is encrypted for your user.
   On macOS it is not encrypted yet: it is in a file that only your user can read.
+- OpenAI is asked not to store the request. What a service keeps anyway is in its own terms.
 - The answers are saved with the project. They are advice: the AI changes nothing.
 
 The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
@@ -175,12 +205,8 @@ the answer back. The plugin sends nothing.
 
 Plans, not promises. Each one off by default, with a cap, and to be heard in A/B:
 
-1. **More exact levels**: measure the corrected sound from the recording, then fine-tune the gain.
-2. **Leave a song alone**: a switch per song for only the gain, for the interlude that is meant to sound different.
-3. **Mono repair**: bring back what cancels on a mono speaker, only in the band where it happens.
-4. **Tone match**: a small, wide EQ per song, for the one that is duller or boomier than the rest of the album.
-5. **Reference**: a finished album next to yours, as a picture.
-6. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
+1. **Reference**: a finished album next to yours, as a picture.
+2. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
 
 Not planned: saturation, widening, or making things as loud as possible. Details are in [doc/TODO.md](doc/TODO.md).
 
@@ -256,6 +282,7 @@ release with installers and zips; a tag with a suffix, like `v0.2.0-beta1`, is a
 [installer/README.md](installer/README.md).
 
 `LoudnalyzerTests` runs all checks; `LoudnalyzerTests --snapshot ui.png` draws the window,
+`LoudnalyzerTests --report report.pdf` writes a report,
 and `LoudnalyzerTests --speed` measures how fast an export can go.
 
 How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).

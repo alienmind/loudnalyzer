@@ -297,7 +297,7 @@ void HistoryPanel::paint(juce::Graphics& g)
     {
         const auto allowed = view->album.plan.ceilingDb + p->peakDb - juce::jmin(p->neededGainDb(), view->album.maxGainDb);
         g.setColour(amber);
-        for (const auto& m : t.peakBySecond)
+        for (const auto& m : p->peakBySecond)
             if (m.db > allowed + 0.05f)
                 g.fillRect(xOf(m.time / frameSeconds) - 1.0f, area.getY(), 2.0f, 6.0f);
     }

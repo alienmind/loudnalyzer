@@ -48,6 +48,10 @@ namespace norm
     SplitResult exportRecorded(Player&, const AlbumPlan&, const std::vector<float>& loudness, const Settings&,
                                const FileOptions&, const juce::File& parent, const std::function<bool(float)>& progress);
 
+    /** Measures a recorded song as it reaches its gain, see Shaped. False when it was not recorded, when the recording changes
+        meanwhile, or when keepGoing says so. Takes seconds: same rules for threads as splitExport. */
+    bool measureShaped(Player&, const Plan&, const TrackStats&, int track, Shaped&, const std::function<bool()>& keepGoing);
+
     /** Where the file starts on the timeline, in frames of 100 ms, by comparing the loudness of both.
         score: 1 is the same shape, 0 has nothing in common. */
     struct Alignment { int offset = 0; double score = 0.0; };

@@ -6,13 +6,19 @@
 namespace norm
 {
     enum class Priority { high, medium, low };
+    /** What the reader has to do with it, in the order of the list. none: no heading, as for the notes of an AI. */
+    enum class Kind { none, fix, check, does };
+    /** "To fix", "To check by ear", "What the plugin does". Empty for none. */
+    const char* kindName(Kind);
 
     /** One thing to do, and the measurement behind it. */
     struct Advice
     {
         Priority priority = Priority::medium;
+        Kind kind = Kind::none;
         juce::String where;      // time in the song, or empty for the whole track
         juce::String action, why;
+        double hz = 0.0;        // what to look at in the spectrum, 0: nothing there
     };
 
     struct PeakMoment { double time; float db; };   // seconds on the timeline, dBTP
@@ -65,6 +71,26 @@ namespace norm
         std::vector<Frame> frames;
     };
 
+    struct Trim { double time; float db; };
+
+    /** One recorded song after everything that comes before its gain: filters, tone match, mono repair and compressors. All of
+        that is set before the gain, so one measurement holds for every target. */
+    struct Shaped
+    {
+        std::vector<float> key;                 // the song and the settings it was measured with
+        float lufs = silenceDb, truePeakDb = silenceDb;
+        std::array<double, 200> powerByPeak {}; // as in TrackStats
+        std::vector<PeakMoment> peakBySecond;
+    };
+
+    /** What the user decided about single songs, and what was measured of them. Songs are known by a time inside them. */
+    struct SongChoices
+    {
+        std::vector<Trim> trims;
+        std::vector<double> gainOnly;           // leave the sound alone
+        std::vector<Shaped> shaped;
+    };
+
     /** What to do with one track, and why. */
     struct Proposal
     {
@@ -87,6 +113,11 @@ namespace norm
         std::array<float, numBands> correlation {};    // left against right, when stats.crossKnown
         float glueDb = 0.0f;                           // the same for the glue compressor
         std::vector<Advice> advice;                    // most important first, never empty
+        bool gainOnly = false;
+        bool measured = false;                         // lossDb and the peaks come from the recording, not from an estimate
+        std::vector<PeakMoment> peakBySecond;          // of the sound as it reaches the gain, as far as that is known
+        std::array<float, numBands> toneDb {};         // tone match
+        std::array<float, numBands> monoWinDb {};      // mono repair: how much louder the band gets on a mono speaker, where it cancels
 
         /** The gain that would reach the target, with what the limiter takes and upward compression adds. */
         float neededGainDb() const { return wantedGainDb + peakLossDb - liftedDb; }
@@ -95,6 +126,8 @@ namespace norm
     struct AlbumPlan
     {
         std::vector<Proposal> tracks;
+        std::vector<Advice> advice;    // about the album as a whole, often empty
+        bool finished = false;         // measured like an export of this plugin: at the target, or stopped by the ceiling
         Plan plan;
         std::array<float, numThirds> spectrumDb {};    // album average, loudness removed
         float commonLufs = 0.0f;   // loudest target that every track reaches under the ceiling
@@ -102,7 +135,32 @@ namespace norm
         float maxGainDb = 0.0f;    // no track is raised by more, see Settings
     };
 
-    struct Trim { double time; float db; };
+    /** A time or a passage in the text of an advice: which letters, and the place on the timeline. */
+    struct TimeLink { int first, last; double from, to; };
+    /** Times count from the start of the song, unless the text says that they are on the DAW timeline. */
+    std::vector<TimeLink> findTimes(const juce::String& text, double songStart, double songEnd);
+
+    /** The songs whose gain is still an estimate, while others were measured from the recording. Empty when all or none are. */
+    juce::String estimatedTracks(const AlbumPlan&);
+
+    /** 0 is only wide: mono loses 3 dB of it, as of any two sounds that have nothing to do with each other. Here it loses 1.5 dB more. */
+    constexpr float cancellingBelow = -0.3f;
+
+    /** What one band of a song loses on a mono speaker. */
+    struct Cancelling
+    {
+        bool found = false, allThrough = false;
+        float overall = 0.0f, inThose = 0.0f, lowest = 0.0f;   // correlation: of the song, of the seconds that cancel, of the worst one
+        int seconds = 0;
+        size_t worstSecond = 0;
+        double hz = 0.0;                                       // where it cancels most
+    };
+    Cancelling findCancelling(const TrackStats&, const std::array<float, numBands - 1>& crossovers, size_t band);
+
+    /** The song and all settings that shape it before its gain. Two of these mean the same when isSameShape says so:
+        a saved project rounds a little. */
+    std::vector<float> shapeKey(const TrackStats&, const Plan&, int track);
+    bool isSameShape(const std::vector<float>&, const std::vector<float>&);
 
     /** Fewer tracks than this do not make an album to compare a track with. */
     constexpr size_t minTracksToCompare = 3;
@@ -118,5 +176,5 @@ namespace norm
     juce::String formatTime(double seconds);
 
     /** Pure function of its inputs: the same album and settings always give the same plan. */
-    AlbumPlan makePlan(std::vector<TrackStats>, const Settings&, const std::vector<Trim>&, double listeningAt = -1.0);
+    AlbumPlan makePlan(std::vector<TrackStats>, const Settings&, const SongChoices&, double listeningAt = -1.0);
 }

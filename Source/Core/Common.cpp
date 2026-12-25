@@ -1,5 +1,6 @@
 #include "Common.h"
 #include <complex>
+#include <utility>
 
 namespace norm
 {
@@ -41,6 +42,63 @@ namespace norm
         const Rbj r(hz, sampleRate, q);
         return normalised(1 - r.alpha, -2 * r.c, 1 + r.alpha, 1 + r.alpha, -2 * r.c, 1 - r.alpha);
     }
+
+    Biquad Biquad::bell(double hz, double sampleRate, double q, double db)
+    {
+        const Rbj r(hz, sampleRate, q);
+        const auto a = std::pow(10.0, db / 40.0);
+        return normalised(1 + r.alpha * a, -2 * r.c, 1 - r.alpha * a, 1 + r.alpha / a, -2 * r.c, 1 - r.alpha / a);
+    }
+
+    Biquad Biquad::shelf(double hz, double sampleRate, double db, bool high)
+    {
+        const Rbj r(hz, sampleRate, 0.5);   // softer than Butterworth: no bump
+        const auto a = std::pow(10.0, db / 40.0), root = 2.0 * std::sqrt(a) * r.alpha;
+        const auto c = high ? -r.c : r.c, sign = high ? -1.0 : 1.0;
+        return normalised(a * (a + 1 - (a - 1) * c + root), sign * 2 * a * (a - 1 - (a + 1) * c), a * (a + 1 - (a - 1) * c - root),
+                          a + 1 + (a - 1) * c + root, sign * -2 * (a - 1 + (a + 1) * c), a + 1 + (a - 1) * c - root);
+    }
+
+    std::array<Biquad, numBands> toneFilters(const std::array<float, numBands - 1>& crossovers, const std::array<float, numBands>& db, double sampleRate)
+    {
+        const auto between = [&](size_t band)
+        {
+            const double low = crossovers[band - 1], high = crossovers[band];
+            return Biquad::bell(std::sqrt(low * high), sampleRate, juce::jlimit(0.3, 1.0, std::sqrt(low * high) / (high - low)), db[band]);
+        };
+        std::array<Biquad, numBands> filters { Biquad::shelf(crossovers[0], sampleRate, db[0], false), between(1), between(2),
+                                               Biquad::shelf(crossovers[2], sampleRate, db[3], true) };
+        for (size_t b = 0; b < numBands; ++b)
+            if (db[b] == 0.0f)
+                filters[b] = {};
+        return filters;
+    }
+
+    //==============================================================================
+    namespace
+    {
+        // Olli Niemitalo's half band pair, https://yehar.com/blog/?p=368
+        constexpr std::array<double, 4> straightRow { 0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737 };
+        constexpr std::array<double, 4> turnedRow { 0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278 };
+
+        double through(const std::array<double, 4>& row, double x, QuarterTurn::State& s)
+        {
+            for (size_t i = 0; i < row.size(); ++i)
+            {
+                auto& m = s.memory[i];   // the last two in, the last two out
+                const auto y = row[i] * row[i] * (x + m[3]) - m[1];
+                m[1] = m[0];
+                m[0] = x;
+                m[3] = m[2];
+                m[2] = y;
+                x = y;
+            }
+            return x;
+        }
+    }
+
+    double QuarterTurn::straight(double x, State& s) { return std::exchange(s.last, through(straightRow, x, s)); }
+    double QuarterTurn::turned(double x, State& s)   { return through(turnedRow, x, s); }
 
     // BS.1770 prints coefficients for 48 kHz only. These analogue values give the same filters at
     // any rate.

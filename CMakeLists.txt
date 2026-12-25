@@ -8,7 +8,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Loudnalyzer VERSION 0.1.0 LANGUAGES C CXX)
+project(Loudnalyzer VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -105,6 +105,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/SplitPanel.cpp
     Source/AdvancedPanel.cpp
     Source/OwnAnalysisPanel.cpp
+    Source/PdfReport.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 

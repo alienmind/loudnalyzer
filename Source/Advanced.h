@@ -50,6 +50,9 @@ constexpr AdvancedParameter advancedParameters[] = {
     { "Upward compression", "upwardRelease", "Release", 20.0f, 1000.0f, 10.0f, "ms", &norm::Settings::upwardReleaseMs,
       "How soon the lift is back after a peak. Shorter is louder and can pump. Before a peak it always lets go in time." },
 
+    { "Tone match", "toneMax", "Change at most", 0.5f, 4.0f, 0.1f, "dB", &norm::Settings::toneMaxDb,
+      "The most it changes one of the four bands. It stops at the edge of what the other songs do." },
+
     { "Level", "maxGain", "Raise at most", 0.0f, 24.0f, 0.5f, "dB", &norm::Settings::maxGainDb,
       "A song that needs more than this is better raised in the mix. The ceiling always comes first." },
     { "Level", "limiterRelease", "Limiter release", 10.0f, 1000.0f, 10.0f, "ms", &norm::Settings::limiterReleaseMs,
