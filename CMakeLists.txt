@@ -8,13 +8,13 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Loudnalyzer VERSION 0.1.1 LANGUAGES C CXX)
+project(Loudnalyzer VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # JUCE 8 needs Windows 10. JUCE 7 still runs on Windows 7, and the plugin code compiles with both.
-option(LOUDNALYZER_WINDOWS7 "Build with JUCE 7 for Windows 7 and later, VST2 only" OFF)
+option(LOUDNALYZER_WINDOWS7 "Build with JUCE 7 for Windows 7 and later, VST3 and VST2" OFF)
 if(LOUDNALYZER_WINDOWS7)
     set(LOUDNALYZER_JUCE_TAG 7.0.12)
     # From 14.50 on, the Microsoft compiler no longer supports Windows 7 as a target.
@@ -79,7 +79,7 @@ option(LOUDNALYZER_BUILD_TESTS "Build the LoudnalyzerTests console app" ON)
 if(APPLE)
     set(LOUDNALYZER_FORMATS VST3 AU AAX)
 elseif(LOUDNALYZER_WINDOWS7)
-    set(LOUDNALYZER_FORMATS VST)
+    set(LOUDNALYZER_FORMATS VST3 VST)
 elseif(WIN32)
     set(LOUDNALYZER_FORMATS VST3 AAX)
 else()
@@ -122,6 +122,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/SplitPanel.cpp
     Source/AdvancedPanel.cpp
     Source/OwnAnalysisPanel.cpp
+    Source/PdfReport.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
 

@@ -58,8 +58,11 @@ public:
     std::shared_ptr<const AlbumView> getView() const;
     void clearAlbum();
     void setTrim(const norm::TrackStats&, float db);
+    /** Only the gain for this song, or everything again. */
+    void setGainOnly(const norm::TrackStats&, bool);
     void joinWithNext(const norm::TrackStats&);
     void splitAgain(const norm::TrackStats&);
+    /** Message thread: the titles are part of it. */
     juce::String getReport() const;
     norm::Settings readSettings() const;
 
@@ -68,13 +71,17 @@ public:
     /** Index in norm::profiles, or -1 when target and ceiling were set by hand. */
     int getProfile() const;
 
-    /** Message thread. How the album is drawn, saved with the project. Not a parameter: it changes no sound. */
     /** Texts of this album for its files: saved with the project. Message thread. */
     juce::String getAlbumText(const juce::Identifier& id) const { return parameters.state[id].toString(); }
     void setAlbumText(const juce::Identifier&, const juce::String&);
+    /** Song titles, one line per track, in the order of the album. Message thread. They never go to the AI. */
+    static constexpr const char* titlesText = "fileTitles";
+    juce::StringArray getTitles() const { return juce::StringArray::fromLines(getAlbumText(titlesText)); }
+    void setTitle(int track, const juce::String&);
     /** A choice that is no parameter: remembered for all projects. Message thread. */
     static juce::var getOption(const juce::Identifier&);
     static void setOption(const juce::Identifier&, const juce::var&);
+    /** Message thread. How the album is drawn, saved with the project. Not a parameter: it changes no sound. */
     void setDetailed(bool);
     bool isDetailed() const;
 
@@ -85,6 +92,8 @@ public:
     bool playFrom(double seconds);
     /** Whether at least one track was recorded from start to end, and no more is coming in. */
     bool canExportTracks() const;
+    /** The levels of recorded songs are being measured, so gains can still change a little. */
+    bool isMeasuringLevels() const { return shapeMeter.busy; }
     norm::Player player;
 
     /** Message thread. Sends the measurements to the user's AI service. The answer ends up in the
@@ -138,6 +147,8 @@ public:
     static constexpr const char* multibandId = "multiband";
     static constexpr const char* compressionId = "maxCompression";
     static constexpr const char* glueId = "glue";
+    static constexpr const char* monoId = "monoRepair";
+    static constexpr const char* toneId = "toneMatch";
     static constexpr const char* silenceId = "silence";
     static constexpr const char* gapId = "minGap";
 
@@ -170,7 +181,7 @@ private:
     mutable juce::CriticalSection albumLock;
     norm::AlbumMap input, output;
     std::vector<double> joins;
-    std::vector<norm::Trim> trims;
+    norm::SongChoices choices;
     norm::Settings settings;
     bool changed = true;
     juce::uint32 lastPlanTime = 0, lastInputTime = 0;
@@ -190,6 +201,20 @@ private:
     std::shared_ptr<const AlbumView> view = std::make_shared<AlbumView>();
 
     ai::Client engineer;
+
+    /** Measures recorded songs as they reach their gain, one after the other, while the host is stopped. So a gain never
+        changes while it is heard in an export. */
+    class ShapeMeter : public juce::Thread
+    {
+    public:
+        explicit ShapeMeter(LoudnalyzerProcessor& p) : juce::Thread("Loudnalyzer levels"), owner(p) {}
+        std::atomic<bool> busy { false };
+    private:
+        void run() override;
+        LoudnalyzerProcessor& owner;
+    };
+    ShapeMeter shapeMeter { *this };
+    bool measureNext();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LoudnalyzerProcessor)
 };

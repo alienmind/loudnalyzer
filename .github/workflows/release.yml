@@ -19,9 +19,7 @@ env:
   VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
 
 jobs:
-  # v0.1.1-beta tags bring only the Windows 7 files.
   windows:
-    if: ${{ !startsWith(github.ref_name, 'v0.1.1-beta') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +58,6 @@ jobs:
 
   # For 32 bit DAWs. VST3 only, no installer.
   windows-32bit:
-    if: ${{ !startsWith(github.ref_name, 'v0.1.1-beta') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +82,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # The same code with JUCE 7, as a VST2. Visual Studio 2022, because the 2026 compiler no longer supports Windows 7.
+  # The same code with JUCE 7, as VST3 and VST2. Visual Studio 2022, because the 2026 compiler no longer supports Windows 7.
   windows7:
     runs-on: windows-2022
     strategy:
@@ -100,7 +97,7 @@ jobs:
         run: cmake -B build -G "Visual Studio 17 2022" -T v143 -A ${{ matrix.platform }} -DLOUDNALYZER_WINDOWS7=ON "-DLOUDNALYZER_LTO=$env:LTO"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
@@ -113,13 +110,16 @@ jobs:
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
-          $dll = 'build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll'
-          $imports = & $dumpbin /nologo /imports $dll
-          if ($LASTEXITCODE -ne 0 -or -not ($imports -match 'KERNEL32.dll')) { throw "Could not read the imports of $dll" }
+          $vst3 = (Get-ChildItem build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3/Contents -Recurse -Filter Loudnalyzer.vst3 -File).FullName
           $newer = 'PreciseAsFileTime|WaitOnAddress|WakeByAddress|CreateFile2|GetCurrentThreadStackLimits|SetThreadDescription|GetThreadDescription|ForDpi|GetDpiFor|DpiAwarenessContext|GetPointer|PathCch|PackageFamilyName|PackageFullName|api-ms-win|ext-ms-|vcruntime|msvcp|shcore\.dll|dcomp\.dll|combase\.dll|bcryptprimitives\.dll'
-          $bad = $imports -match $newer
-          if ($bad) { $bad; throw "Windows 7 does not have these" }
-          $imports -match '\.dll$'
+          foreach ($file in $vst3, 'build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll') {
+            $imports = & $dumpbin /nologo /imports $file
+            if ($LASTEXITCODE -ne 0 -or -not ($imports -match 'KERNEL32.dll')) { throw "Could not read the imports of $file" }
+            $bad = $imports -match $newer
+            if ($bad) { $bad; throw "Windows 7 does not have these" }
+            $file
+            $imports -match '\.dll$'
+          }
 
       - name: Package
         run: |
@@ -127,7 +127,7 @@ jobs:
           # GPLv3 asks for its text and the way to the source next to the binary.
           Copy-Item build/_deps/fst-src/LICENSE LICENSE-GPLv3.txt
           (Get-Content tools/windows7-readme.txt -Raw).Replace('@COMMIT@', $env:GITHUB_SHA) | Set-Content README.txt -Encoding ascii
-          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll", "tools/loudnalyzer-diagnose.cmd", LICENSE-GPLv3.txt, README.txt -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}-vst2.zip"
+          Compress-Archive -Path "build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3", "build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll", "tools/loudnalyzer-diagnose.cmd", LICENSE-GPLv3.txt, README.txt -DestinationPath "dist/Loudnalyzer-$env:VERSION-windows7-${{ matrix.bits }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -135,10 +135,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Off for now: GitHub often has no macOS runner free, and that held up the release. Start the workflow by hand to run it.
-  # To bring it back: remove this condition, add macos to the needs of the release, and its part to the notes.
+  # Not for pull requests: GitHub sometimes has no macOS runner free and cancels the job after 15 minutes. For a branch, start the
+  # workflow by hand. When a release has no macOS files because of that, "Re-run failed jobs" is enough.
   macos:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -194,9 +194,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # A job left out on purpose must not stop it, a failed one must.
-    if: ${{ github.ref_type == 'tag' && !cancelled() && !failure() }}
-    needs: [windows, windows-32bit, windows7]
+    if: github.ref_type == 'tag'
+    needs: [windows, windows-32bit, windows7, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -211,36 +210,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<EOF
-          Loudnalyzer $VERSION for Windows 10 or later, and Windows 7 and 8 (separate files). There is no macOS version of this release.
+          Loudnalyzer $VERSION for Windows 10 or later, Windows 7 and 8 (separate files), and macOS.
 
-          Testing is limited to Windows for now. Keep a copy of your project, and listen to every export before you publish it.
+          In a DAW it was only tried on Windows. Keep a copy of your project, and listen to every export before you publish it.
 
           **Windows**
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
           - **VST3**: or unzip and copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
           - **32 bit VST3**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit-vst3.zip\`. On 32 bit Windows it goes into the same folder, on 64 bit Windows into \`C:\Program Files (x86)\Common Files\VST3\`.
-          - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit-vst2.zip\` or \`-32bit-\`, whichever your DAW is. A VST2: copy \`Loudnalyzer.dll\` into the VST folder of your DAW. Not tried on a real Windows 7 yet. GPLv3. Projects do not move between the VST3 and the VST2.
+          - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit.zip\` or \`-32bit\`, whichever your DAW is. It holds a VST3, and a VST2 for DAWs that do not find the VST3. Install one of them, the README.txt inside says how: a project saved with one does not open with the other. Not tried on a real Windows 7 yet. GPLv3.
           - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the Windows 7 ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
+
+          **macOS** 10.13 or later, Apple Silicon and Intel. It passes all automatic checks and Apple's Audio Unit check on GitHub, but nobody has tried it in a DAW yet.
+          - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`, with VST3 and Audio Unit. Not notarized by Apple, so macOS blocks it first: open it once, then System Settings > Privacy & Security > Open Anyway.
+          - **VST3 and Audio Unit** without an installer: \`Loudnalyzer-$VERSION-macos-vst3-au.zip\`.
 
           **AAX (experimental)**: never tested in Pro Tools and not PACE-signed, so it loads only in Pro Tools Developer.
 
           See the [README](https://github.com/$GITHUB_REPOSITORY#readme).
           EOF
-          case "$VERSION" in v0.1.1-beta*)
-          cat > notes.md <<EOF
-          A test version for **Windows 7 and 8 only**. On Windows 10 or later use [v0.1.0](https://github.com/$GITHUB_REPOSITORY/releases/tag/v0.1.0).
-
-          New: it is a VST2 instead of a VST3, for DAWs that do not find the VST3 there. Not tried on a real Windows 7 yet.
-
-          1. Remove \`Loudnalyzer.vst3\` from \`C:\Program Files\Common Files\VST3\`.
-          2. Take the ZIP that fits your DAW, 64bit or 32bit, and copy \`Loudnalyzer.dll\` into the VST folder of your DAW. In FL Studio that is often \`C:\Program Files\VstPlugins\`.
-          3. Scan for plugins again.
-
-          Not found? Run \`loudnalyzer-diagnose.cmd\` from the ZIP and send the report it puts on your desktop. It changes and sends nothing.
-
-          A project saved with the VST3 does not find the VST2. These files are under GPLv3, with the text in the ZIP.
-          EOF
-          ;; esac
           # A tag with a suffix (v0.2.0-beta1) is a pre-release, so it never becomes "Latest".
           PRE=""
           case "$VERSION" in *-*) PRE="--prerelease" ;; esac

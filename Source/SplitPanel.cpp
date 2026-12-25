@@ -34,7 +34,7 @@ namespace
 
     // Remembered for all projects, and saved with the project.
     const juce::Identifier patternOption { "filePattern" }, customOption { "filePatternCustom" }, mp3Option { "fileMp3" }, flacOption { "fileFlac" }, aiffOption { "fileAiff" };
-    const juce::Identifier artistText { "fileArtist" }, albumText { "fileAlbum" }, yearText { "fileYear" }, titlesText { "fileTitles" }, artworkText { "fileArtwork" };
+    const juce::Identifier artistText { "fileArtist" }, albumText { "fileAlbum" }, yearText { "fileYear" }, titlesText { LoudnalyzerProcessor::titlesText }, artworkText { "fileArtwork" };
 }
 
 SplitPanel::SplitPanel(LoudnalyzerProcessor& p) : juce::Thread("Loudnalyzer split"), processor(p)

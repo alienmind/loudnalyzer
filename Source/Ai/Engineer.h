@@ -12,7 +12,11 @@ namespace ai
     {
         juce::String baseUrl { "https://api.openai.com/v1" };   // any API that speaks /chat/completions
         juce::String model, key;
+        enum class Api { byAddress, chat, responses } api = Api::byAddress;   // not saved: only tests choose
     };
+
+    /** OpenAI itself: it recommends its Responses API and keeps what it gets unless told not to. Everyone else copies the older chat API. */
+    bool isOpenAi(const juce::String& baseUrl);
 
     /** One file per user, shared by all projects. Never part of the plugin state: people send
         their DAW projects to others. The key is encrypted for the Windows user (DPAPI); elsewhere

@@ -7,7 +7,7 @@ album and gives each track one gain. Read `doc/ARCHITECTURE.md` first. Sibling p
 
 1. **Never change the level inside a track.** One fixed gain per track, changed only in the gap.
    Two exceptions. The compressors: gentle, capped by Max compression, and by Lift at most for the
-   upward one, which is off by default. Peak control, off by default: the limiter may lower single peaks,
+   upward one. Peak control: the limiter may lower single peaks,
    planned to take no more than its cap. With it off the limiter has nothing to do.
 2. **Never go over the ceiling.** No target, trim or option may ask for more than the peaks allow.
 3. **Never block or allocate on the audio thread.** Everything reached from `processBlock`. The
@@ -23,8 +23,8 @@ album and gives each track one gain. Read `doc/ARCHITECTURE.md` first. Sibling p
 ## Checks
 
 Build `LoudnalyzerTests` and run it before saying something works. Sections can run at the same
-time: `meters album mono dsp upward peaks options stereo follow editing split player tracks files
-advanced advice ai`. A host's behaviour is only proven in that host:
+time: `meters album mono dsp upward peaks options stereo follow editing split player tracks songs
+repair report files advanced advice ai`. A host's behaviour is only proven in that host:
 say what was seen and where.
 
 ## Writing and git

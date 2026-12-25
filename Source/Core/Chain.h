@@ -5,7 +5,7 @@
 
 namespace norm
 {
-    /** Audio thread: low and high cut, 4 band compressor, one fixed gain per track, an
+    /** Audio thread: low and high cut, tone match, mono repair, 4 band compressor, one fixed gain per track, an
         optional glue compressor, optional upward compression, and a true peak limiter: a safety net, and what
         takes the peaks off when peak control lets the gain go over the ceiling. No locks and no allocation after prepare(). */
     class Chain
@@ -43,10 +43,14 @@ namespace norm
         std::array<Split, numBands - 1> split;
 
         struct SplitState { std::array<Biquad::State, 2> low, high; };
+        struct SplitLine { Biquad::State allLow, allHigh; std::array<SplitState, numBands - 1> split; };
+        void splitBands(double x, SplitLine&, std::array<double, numBands>& out) const;
         struct Channel
         {
-            Biquad::State lowCut, highCut, allLow, allHigh, side;
-            std::array<SplitState, numBands - 1> split;
+            Biquad::State lowCut, highCut, side;
+            std::array<Biquad::State, numBands> tone;
+            QuarterTurn::State turn;
+            SplitLine split;
             TruePeak truePeak;
             std::vector<float> dry, wet;      // delay lines
         };
@@ -65,6 +69,15 @@ namespace norm
         double glueSpeed = 0, glueEnvelope = 0;
         float glueGain = 1.0f;
         std::atomic<float> glueReduction { 0.0f };
+
+        // Tone match and mono repair: fixed for each track.
+        std::array<float, numBands> toneDb {};
+        std::array<float, numBands - 1> toneCrossovers {};
+        std::array<Biquad, numBands> tone;
+        QuarterTurn::State sideTurn;
+        SplitLine sideSplit;
+        // Both go from one track to the next in the time the gain takes, in the silence between them.
+        float shaped = 1.0f, turned = 0.0f, blendStep = 0.0f;   // shaped 0: only the gain. turned 1: mono repair works
 
         float trackGain = 1.0f, trackGainTarget = 1.0f, trackGainStep = 0.0f;
         double nextSeconds = -1.0;

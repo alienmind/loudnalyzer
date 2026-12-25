@@ -36,7 +36,7 @@ Without audio, do not claim to have heard anything.
         "properties": {
           "track": {"type": "integer", "minimum": 1},
           "advice": {
-            "type": "array", "minItems": 1, "maxItems": 4,
+            "type": "array", "minItems": 1, "maxItems": 3,
             "items": {
               "type": "object",
               "required": ["priority", "where", "action", "why"],

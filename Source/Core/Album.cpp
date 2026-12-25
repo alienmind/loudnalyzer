@@ -420,23 +420,152 @@ namespace norm
 
     }
 
+    juce::String estimatedTracks(const AlbumPlan& album)
+    {
+        juce::StringArray list;
+        for (size_t i = 0; i < album.tracks.size(); ++i)
+            if (! album.tracks[i].measured)
+                list.add(juce::String((int) i + 1));
+        return list.isEmpty() || list.size() == (int) album.tracks.size() ? juce::String()
+             : "Gain and Expected of track" + juce::String(list.size() > 1 ? "s " : " ") + list.joinIntoString(", ") + " are still estimates: not yet measured from the recording.";
+    }
+
+    /** The seconds of a band that cancel in mono, and how strongly. The advice looks at the same ones. */
+    Cancelling findCancelling(const TrackStats& t, const std::array<float, numBands - 1>& crossovers, size_t band)
+    {
+        Cancelling c;
+        const auto from = band == 0 ? 0.0 : (double) crossovers[band - 1];
+        const auto to = band == numBands - 1 ? 1.0e6 : (double) crossovers[band];
+        std::vector<double> power(t.crossBySecond.size()), cross(t.crossBySecond.size());
+        auto most = 0.0;
+        for (int i = 0; i < numThirds; ++i)
+        {
+            const auto centre = thirdCentre(i);
+            if (centre < from || centre > to)
+                continue;
+            auto cancels = 0.0;
+            for (size_t n = 0; n < power.size(); ++n)
+            {
+                power[n] += t.spectrumBySecond[n][(size_t) i];
+                cross[n] += t.crossBySecond[n][(size_t) i];
+                cancels -= t.crossBySecond[n][(size_t) i];
+            }
+            if (cancels > most)
+            {
+                most = cancels;
+                c.hz = centre;
+            }
+        }
+        if (! t.crossKnown || power.empty())
+            return c;
+        const auto total = sumOf(power), average = total / (double) power.size();
+        if (powerToDb(average) - t.lufs < -25.0f)
+            return c;   // too quiet to be missed
+        c.overall = (float) (sumOf(cross) / total);
+        auto badPower = 0.0, badCross = 0.0;
+        for (size_t n = 0; n < power.size(); ++n)
+        {
+            if (power[n] < average * 0.06)   // 12 dB under its own average
+                continue;
+            const auto correlation = cross[n] / power[n];
+            if (correlation < cancellingBelow)
+            {
+                ++c.seconds;
+                badPower += power[n];
+                badCross += cross[n];
+            }
+            if (correlation < c.lowest)
+            {
+                c.lowest = (float) correlation;
+                c.worstSecond = n;
+            }
+        }
+        c.allThrough = c.overall < cancellingBelow;
+        c.found = c.allThrough || (c.seconds >= 3 && c.seconds * 10 >= (int) power.size());
+        c.inThose = badPower > 0.0 ? (float) (badCross / badPower) : 0.0f;
+        return c;
+    }
+
+    /** Aims for what two unrelated sides give in mono, 3 dB under stereo, in the seconds that cancel. It is one setting for the
+        whole song, so where nothing cancels the picture gets a little narrower too. */
+    static void planMonoRepair(Proposal& p, TrackPlan& out, const std::array<float, numBands - 1>& crossovers)
+    {
+        for (size_t b = 0; b < numBands; ++b)
+        {
+            const auto c = findCancelling(p.stats, crossovers, b);
+            if (! c.found || c.inThose >= 0.0f)
+                continue;
+            constexpr auto most = 0.5f;   // of the power of the side: more makes the picture narrow
+            const auto share = juce::jmin(most, -2.0f * c.inThose / (1.0f - c.inThose));
+            const auto middle = 0.5f * (1.0f + c.inThose), side = 1.0f - middle;
+            const auto wins = powerToDb((middle + share * side) / (1.0f + share * side)) - powerToDb(middle);
+            if (wins < 1.0f)
+                continue;
+            p.monoWinDb[b] = wins;
+            out.monoShare[b] = std::sqrt(share);
+            // Over the whole song the band stays as loud as it was.
+            out.monoGain[b] = 1.0f / std::sqrt(1.0f + share * 0.5f * (1.0f - c.overall));
+        }
+    }
+
     /** What the limiter and upward compression do to the loudness of a track, once raised by gainDb. The limiter takes
         overDb at most: 0 when the gain leaves the peaks under the ceiling. Its release spreads over the next frames about
         what it does not take from this one. */
-    static float shapedLoudness(const TrackStats& t, const Settings& s, float gainDb, float overDb, float liftDb)
+    static float shapedLoudness(const std::array<double, 200>& powerByPeak, const Settings& s, float gainDb, float overDb, float liftDb)
     {
         double before = 0.0, after = 0.0;
-        for (size_t i = 0; i < t.powerByPeak.size(); ++i)
+        for (size_t i = 0; i < powerByPeak.size(); ++i)
         {
             const auto levelDb = -79.75f + 0.5f * (float) i + gainDb;
-            before += t.powerByPeak[i];
+            before += powerByPeak[i];
             const auto limited = juce::jlimit(0.0f, overDb, levelDb - s.ceilingDb);
-            after += t.powerByPeak[i] * dbToPower(upwardLiftDb(levelDb, s.ceilingDb, s.upwardRatio, liftDb) - limited);
+            after += powerByPeak[i] * dbToPower(upwardLiftDb(levelDb, s.ceilingDb, s.upwardRatio, liftDb) - limited);
         }
         return before > 0.0 ? (float) (10.0 * std::log10(after / before)) : 0.0f;
     }
 
-    AlbumPlan makePlan(std::vector<TrackStats> stats, const Settings& s, const std::vector<Trim>& trims, double listeningAt)
+    std::vector<float> shapeKey(const TrackStats& t, const Plan& plan, int track)
+    {
+        const auto& p = plan.tracks[(size_t) track];
+        std::vector<float> key { (float) t.start, (float) t.end, t.lufs, t.truePeakDb, p.gainOnly ? 1.0f : 0.0f };
+        const auto add = [&key](bool on, std::initializer_list<float> values)
+        {
+            for (auto v : values)
+                key.push_back(on ? v : 0.0f);
+        };
+        add(plan.edgeFilters, { 1.0f, plan.lowCutHz, plan.highCutHz });
+        add(plan.multiband || plan.monoRepair, { 1.0f });
+        add(plan.multiband, { 1.0f, plan.bandAttackMs, plan.bandReleaseMs });
+        add(plan.multiband || plan.glue, { plan.maxCompressionDb });
+        add(plan.glue, { 1.0f, plan.glueRatio, plan.glueMs, plan.glueLowCutHz, p.glueThresholdDb });
+        for (auto hz : plan.crossovers)
+            add(plan.multiband || plan.monoRepair || plan.toneMatch, { hz });
+        for (size_t b = 0; b < numBands; ++b)
+        {
+            add(plan.multiband, { p.bands[b].thresholdDb, p.bands[b].ratio });
+            add(plan.toneMatch, { p.toneDb[b] });
+            add(plan.monoRepair, { p.monoShare[b] * 10.0f });
+        }
+        return key;
+    }
+
+    bool isSameShape(const std::vector<float>& a, const std::vector<float>& b)
+    {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](float x, float y) { return std::abs(x - y) < 0.045f; });
+    }
+
+    /** Tone match aims for the edge of what this album does anyway, not for its middle. */
+    static float toneMatchDb(float againstAlbumDb, float levelDb, float mostDb)
+    {
+        constexpr auto usual = 2.0f, style = 8.0f, heard = -45.0f;   // as in the advice
+        const auto off = std::abs(againstAlbumDb);
+        if (off <= usual || off >= style || levelDb < heard)
+            return 0.0f;
+        const auto change = juce::jmin(mostDb, off - usual);
+        return againstAlbumDb > 0.0f ? -change : change;
+    }
+
+    AlbumPlan makePlan(std::vector<TrackStats> stats, const Settings& s, const SongChoices& choices, double listeningAt)
     {
         AlbumPlan album;
         auto& plan = album.plan;
@@ -523,11 +652,31 @@ namespace norm
             sidePower[(size_t) i] = sideFilter.powerAt(thirdCentre(i), 48000.0);
 
         auto common = std::numeric_limits<float>::max();
+        std::vector<std::array<double, 200>> powerByPeak;
         for (size_t i = 0; i < album.tracks.size(); ++i)
         {
             auto& p = album.tracks[i];
             auto& out = plan.tracks[i];
             const auto& seconds = p.stats.spectrumBySecond;
+
+            p.gainOnly = std::any_of(choices.gainOnly.begin(), choices.gainOnly.end(), [&p](double time) { return time >= p.stats.cutBefore && time < p.stats.cutAfter; });
+            out.gainOnly = p.gainOnly;
+            if (! p.gainOnly && s.toneMatch && album.tracks.size() >= minTracksToCompare)
+                for (size_t b = 0; b < numBands; ++b)
+                    p.toneDb[b] = toneMatchDb(p.againstAlbumDb[b], p.bandDb[b], s.toneMaxDb);
+            out.toneDb = p.toneDb;
+            plan.toneMatch = plan.toneMatch || std::any_of(p.toneDb.begin(), p.toneDb.end(), [](float db) { return db != 0.0f; });
+            if (! p.gainOnly && s.monoRepair)
+                planMonoRepair(p, out, plan.crossovers);
+            plan.monoRepair = plan.monoRepair || std::any_of(out.monoShare.begin(), out.monoShare.end(), [](float x) { return x > 0.0f; });
+            // From here on everything works on the sound after the filters.
+            auto shape = edgePower;
+            for (const auto& filter : toneFilters(plan.crossovers, p.toneDb, 48000.0))
+                for (int t = 0; t < numThirds; ++t)
+                    shape[(size_t) t] *= filter.powerAt(thirdCentre(t), 48000.0);
+            std::array<double, numBands> shapedPower {};
+            for (int t = 0; t < numThirds; ++t)
+                shapedPower[bandOf(t)] += p.stats.spectrum[(size_t) t] * shape[(size_t) t];
 
             // Per second, the level of each compressor band after the filters.
             std::array<std::vector<float>, numBands> levels;
@@ -535,21 +684,23 @@ namespace norm
             {
                 std::array<double, numBands> power {};
                 for (int t = 0; t < numThirds; ++t)
-                    power[bandOf(t)] += second[(size_t) t] * edgePower[(size_t) t];
+                    power[bandOf(t)] += second[(size_t) t] * shape[(size_t) t];
                 for (size_t b = 0; b < numBands; ++b)
                     levels[b].push_back(powerToDb(power[b]));
             }
 
             for (size_t b = 0; b < numBands; ++b)
             {
-                const auto excess = p.againstAlbumDb[b];
+                // Multiband only takes what tone match leaves.
+                const auto levelDb = powerToDb(shapedPower[b]) - p.stats.lufs;
+                const auto excess = p.againstAlbumDb[b] + levelDb - p.bandDb[b];
                 if (excess > s.bandToleranceDb)
                 {
                     // Too much of this band for the album: bring its average level part of the way
                     // back, never by more than allowed.
                     const auto wanted = juce::jmin(s.maxCompressionDb, 0.01f * s.bandSharePercent * excess);
                     out.bands[b].ratio = s.bandOverRatio;
-                    out.bands[b].thresholdDb = p.bandDb[b] + p.stats.lufs - wanted / (1.0f - 1.0f / s.bandOverRatio);
+                    out.bands[b].thresholdDb = levelDb + p.stats.lufs - wanted / (1.0f - 1.0f / s.bandOverRatio);
                 }
                 else
                 {
@@ -570,7 +721,7 @@ namespace norm
                 for (size_t b = 0; b < numBands; ++b)
                 {
                     const auto over = juce::jmax(0.0f, levels[b][n] - out.bands[b].thresholdDb);
-                    const auto cut = s.multiband ? juce::jmin(s.maxCompressionDb, over * (1.0f - 1.0f / out.bands[b].ratio)) : 0.0f;
+                    const auto cut = s.multiband && ! p.gainOnly ? juce::jmin(s.maxCompressionDb, over * (1.0f - 1.0f / out.bands[b].ratio)) : 0.0f;
                     p.reductionDb[b] -= cut / (float) seconds.size();
                     deepest[n] = juce::jmax(deepest[n], cut);
                     gain[b] = dbToPower(-cut);
@@ -579,12 +730,12 @@ namespace norm
                 {
                     const auto k = seconds[n][(size_t) t] * kWeights()[(size_t) t];
                     before += k;
-                    after[n] += k * edgePower[(size_t) t] * gain[bandOf(t)];
-                    heard += seconds[n][(size_t) t] * edgePower[(size_t) t] * gain[bandOf(t)] * sidePower[(size_t) t];
+                    after[n] += k * shape[(size_t) t] * gain[bandOf(t)];
+                    heard += seconds[n][(size_t) t] * shape[(size_t) t] * gain[bandOf(t)] * sidePower[(size_t) t];
                 }
                 side[n] = powerToDb(heard);
             }
-            if (s.glue)
+            if (s.glue && ! p.gainOnly)
             {
                 // The louder part of the song is held together, whatever its gain.
                 out.glueThresholdDb = percentile(side, 1.0 - 0.01 * s.gluePercent);
@@ -596,13 +747,37 @@ namespace norm
                     after[n] *= dbToPower(-cut);
                 }
             }
-            p.lossDb = juce::jmax(0.0f, powerToDb(before) - powerToDb(sumOf(after)));
+            p.lossDb = p.gainOnly ? 0.0f : powerToDb(before) - powerToDb(sumOf(after));
+            p.peakBySecond = p.stats.peakBySecond;
+            powerByPeak.push_back(p.stats.powerByPeak);
+        }
 
-            p.maxGainDb = s.ceilingDb - p.stats.truePeakDb;
+        // The estimate knows nothing about what the filters do to a peak. The recording does. The key needs the switches of the
+        // whole plan, so this waits until all tracks have theirs.
+
+        for (size_t i = 0; i < album.tracks.size(); ++i)
+        {
+            auto& p = album.tracks[i];
+            auto truePeakDb = p.stats.truePeakDb;
+            const auto key = shapeKey(p.stats, plan, (int) i);
+            const auto known = std::find_if(choices.shaped.begin(), choices.shaped.end(), [&key](const Shaped& x) { return isSameShape(x.key, key); });
+            if (p.gainOnly)
+                p.measured = true;   // nothing to estimate
+            else if (known != choices.shaped.end())
+            {
+                p.measured = true;
+                p.lossDb = p.stats.lufs - known->lufs;
+                truePeakDb = known->truePeakDb;
+                p.peakBySecond = known->peakBySecond;
+                powerByPeak[i] = known->powerByPeak;
+            }
+            const auto peaksToo = s.peakControl && ! p.gainOnly, liftsToo = s.upward && ! p.gainOnly;
+
+            p.maxGainDb = s.ceilingDb - truePeakDb;
             const auto most = juce::jmin(p.maxGainDb, s.maxGainDb);
-            const auto over = s.peakControl ? juce::jlimit(0.0f, s.peakMaxDb, s.maxGainDb - most) : 0.0f;
+            const auto over = peaksToo ? juce::jlimit(0.0f, s.peakMaxDb, s.maxGainDb - most) : 0.0f;
             common = juce::jmin(common, p.stats.lufs - p.lossDb + most + over
-                                            + shapedLoudness(p.stats, s, most + over, over, s.upward ? s.upwardMaxDb : 0.0f));
+                                            + shapedLoudness(powerByPeak[i], s, most + over, over, liftsToo ? s.upwardMaxDb : 0.0f));
         }
 
         album.commonLufs = common;
@@ -610,7 +785,7 @@ namespace norm
         for (size_t i = 0; i < album.tracks.size(); ++i)
         {
             auto& p = album.tracks[i];
-            for (const auto& t : trims)
+            for (const auto& t : choices.trims)
                 if (t.time >= p.stats.cutBefore && t.time < p.stats.cutAfter)
                     p.trimDb = t.db;
 
@@ -620,10 +795,10 @@ namespace norm
             // Only what the gain cannot give, so tracks that reach the target stay as they are. Peak control goes first,
             // because it touches a few moments only, and upward compression gives what is left.
             auto missing = wanted - p.gainDb;
-            if (s.peakControl && missing > 0.05f)
+            if (s.peakControl && ! p.gainOnly && missing > 0.05f)
             {
                 const auto start = p.gainDb;
-                const auto wins = [&](float over) { return over + shapedLoudness(p.stats, s, start + over, over, 0.0f); };
+                const auto wins = [&](float over) { return over + shapedLoudness(powerByPeak[i], s, start + over, over, 0.0f); };
                 p.peakDb = juce::jlimit(0.0f, s.peakMaxDb, s.maxGainDb - start);
                 if (wins(p.peakDb) > missing)
                 {
@@ -637,14 +812,14 @@ namespace norm
                 p.peakLossDb = p.peakDb - wins(p.peakDb);
                 p.gainDb = start + p.peakDb;
                 missing -= wins(p.peakDb);
-                for (const auto& m : p.stats.peakBySecond)
+                for (const auto& m : p.peakBySecond)
                     p.peakSeconds += p.peakDb > 0.0f && m.db + p.gainDb > s.ceilingDb + 0.05f ? 1 : 0;
             }
             const auto lifted = [&](float most)
             {
-                return shapedLoudness(p.stats, s, p.gainDb, p.peakDb, most) - shapedLoudness(p.stats, s, p.gainDb, p.peakDb, 0.0f);
+                return shapedLoudness(powerByPeak[i], s, p.gainDb, p.peakDb, most) - shapedLoudness(powerByPeak[i], s, p.gainDb, p.peakDb, 0.0f);
             };
-            if (s.upward && missing > 0.05f)
+            if (s.upward && ! p.gainOnly && missing > 0.05f)
             {
                 p.liftDb = s.upwardMaxDb;
                 p.liftedDb = lifted(p.liftDb);

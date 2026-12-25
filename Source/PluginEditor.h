@@ -17,17 +17,19 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
     /** A click: the track and the place on the timeline. */
     std::function<void(int, double)> onClick;
 
     struct PlayerState
     {
-        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true;
+        bool recording = false, shown = false, playing = false, canPlay = false, corrected = true, difference = false, mono = false;
         double seconds = -1.0;
         juce::String info;
         bool operator==(const PlayerState& o) const
         {
-            return std::tie(recording, shown, playing, canPlay, corrected, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.seconds, o.info);
+            return std::tie(recording, shown, playing, canPlay, corrected, difference, mono, seconds, info) == std::tie(o.recording, o.shown, o.playing, o.canPlay, o.corrected, o.difference, o.mono, o.seconds, o.info);
         }
     };
     void setPlayer(const PlayerState&);
@@ -42,17 +44,21 @@ public:
     /** Below 1 shows less of the album and more of its detail. The place at this time stays where it is. */
     void zoom(double factor, double around);
     void showAll();
+    /** Marks a place and shows it from close enough to see it. */
+    void showPlace(double from, double to);
+    juce::Range<double> getMarked() const { return marked; }
     juce::Range<double> getShown() const { return shown; }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     juce::ToggleButton recordToggle { "Record" }, sameToggle { "Match volume" };
-    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" };
+    juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" }, differenceButton { "C  Difference" }, monoButton { "Mono" };
 
 private:
     static constexpr float edge = 14.0f;
     juce::Rectangle<float> plotArea() const;
     void paintBars(juce::Graphics&, juce::Rectangle<float>) const;
     void paintDetail(juce::Graphics&, juce::Rectangle<float>) const;
+    void paintTimes(juce::Graphics&, juce::Rectangle<float>) const;
     float xOf(double time) const;
     double timeAt(float x) const;
     float yOf(float db) const;
@@ -62,6 +68,8 @@ private:
     double middleOfZoom() const;
     juce::Range<double> all { 0.0, 60.0 }, shown { 0.0, 60.0 };
     bool isZoomed = false;
+    juce::Range<double> marked;   // the passage of a clicked advice, or empty
+    double hovered = -1.0;        // the time under the mouse
     juce::TextButton outButton { "-" }, inButton { "+" }, allButton { "All" };
     PlayerState player;
     juce::Rectangle<int> infoArea;
@@ -87,6 +95,19 @@ private:
     std::array<float, norm::numBands> reduction {};
     std::array<float, norm::numThirds> now {};   // dB against the short term loudness
     bool hearsSomething = false;
+};
+
+/** The advice. Its times can be clicked. */
+class AdviceText : public juce::TextEditor
+{
+public:
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    std::vector<norm::TimeLink> links;   // by letter of the whole text
+    std::function<void(double, double)> onPlace;
+
+private:
+    const norm::TimeLink* linkAt(juce::Point<int>) const;
 };
 
 /** Where the user brings their own AI key. */
@@ -136,6 +157,9 @@ public:
     void showExport(const juce::File& folder) { splitPanel.exportTo(folder); }
     SplitPanel& getSplitPanel() { return splitPanel; }
     AlbumOverview& getOverview() { return overview; }
+    AdviceText& getAdviceText() { return adviceText; }
+    /** To a place of the timeline: selects its song, marks it, and plays it when it can, from a little before. */
+    void goTo(double from, double to);
 
     bool isInterestedInFileDrag(const juce::StringArray& paths) override { return SplitPanel::canRead(paths); }
     void filesDropped(const juce::StringArray& paths, int, int) override { splitPanel.split(paths); }
@@ -158,6 +182,11 @@ private:
     void updatePlayer();
     void followListening();
     void showAdvice();
+    juce::String recommendationOf(int row) const;
+    void showTitles();
+    void editTitle(int row);
+    void showTrackMenu(int row);
+    void savePdf();
     bool hasNotes(int track) const;
 
     LoudnalyzerProcessor& processor;
@@ -168,7 +197,7 @@ private:
 
     ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" };
     juce::TextButton splitButton { "Export as split tracks" };
-    juce::TextButton clearButton { "Reset measurement" }, copyButton { "Copy all" }, advancedButton { "Advanced" };
+    juce::TextButton clearButton { "Reset measurement" }, copyButton { "Copy all" }, pdfButton { "PDF report" }, advancedButton { "Advanced" };
     juce::ComboBox profileBox;
 
     struct Knob
@@ -178,7 +207,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     Knob target, ceiling, lowCut, highCut, compression, silence, gap;
-    juce::ToggleButton peakToggle { "Peak control" }, upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" };
+    juce::ToggleButton peakToggle { "Peak control" }, upwardToggle { "Upward compression" }, edgeToggle { "Low and high cut" }, multibandToggle { "Multiband" }, glueToggle { "Glue" }, monoToggle { "Mono repair" }, toneToggle { "Tone match" };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> toggleAttachments;
 
     AlbumOverview overview;
@@ -189,8 +218,12 @@ private:
     std::array<juce::TextButton, 3> detailButtons;
     juce::TableListBox table;
     juce::TextButton askButton { "Ask AI engineer" }, aiSettingsButton { "AI settings" };
-    juce::TextEditor adviceText;
+    AdviceText adviceText;
     juce::String shownAdvice;
+    juce::StringArray titles;   // of the songs, by row
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::String saved;          // said for a while after a report was written
+    juce::uint32 savedAt = 0;
     AiSettingsPanel aiSettings;
     SplitPanel splitPanel { processor };
     OwnAnalysisPanel ownAnalysis { processor };

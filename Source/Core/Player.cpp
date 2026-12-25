@@ -1,4 +1,5 @@
 #include "Player.h"
+#include <utility>
 
 namespace norm
 {
@@ -50,6 +51,7 @@ namespace norm
         {
             const juce::ScopedLock sl(indexLock);
             slots.clear();
+            holes.clear();
         }
         notify();
     }
@@ -57,7 +59,7 @@ namespace norm
     bool Player::has(double seconds) const
     {
         const juce::ScopedLock sl(indexLock);
-        return seconds >= 0.0 && seconds < (double) slots.size() && slots[(size_t) seconds] != unknown;
+        return seconds >= 0.0 && seconds < (double) slots.size() && isWhole((int) seconds);
     }
 
     bool Player::hasAll(double start, double end) const
@@ -65,7 +67,10 @@ namespace norm
         const juce::ScopedLock sl(indexLock);
         if (start < 0.0 || end <= start || end > (double) slots.size())
             return false;
-        return std::none_of(slots.begin() + (int) start, slots.begin() + (int) std::ceil(end), [](int slot) { return slot == unknown; });
+        for (auto second = (int) start; second < (int) std::ceil(end); ++second)
+            if (! isWhole(second))
+                return false;
+        return true;
     }
 
     bool Player::readSecond(int second, std::vector<float>& frames)
@@ -74,7 +79,7 @@ namespace norm
         auto slot = unknown;
         {
             const juce::ScopedLock sl(indexLock);
-            if (juce::isPositiveAndBelow(second, (int) slots.size()))
+            if (juce::isPositiveAndBelow(second, (int) slots.size()) && isWhole(second))
                 slot = slots[(size_t) second];
         }
         if (slot == unknown)
@@ -149,23 +154,45 @@ namespace norm
 
         for (int start = 0; start < numSamples; start += blockSize)
         {
-            const auto scope = recorded.write(1);
-            if (scope.blockSize1 == 0)
+            const auto size = juce::jmin(blockSize, numSamples - start);
+            // The last place is kept for tellLoss().
+            if (recorded.getFreeSpace() < 2)
             {
+                const auto first = lostTo > lostFrom ? juce::jmin(lostFrom, position + start) : position + start;
+                lostTo = lostTo > lostFrom ? juce::jmax(lostTo, position + start + size) : position + start + size;
+                lostFrom = first;
                 problem.store(Problem::tooSlow, std::memory_order_relaxed);
-                return;
+                continue;
             }
+            const auto scope = recorded.write(1);
             auto& block = recordedBlocks[(size_t) scope.startIndex1];
             block.position = position + start;
             block.rate = rate.load(std::memory_order_relaxed);
-            block.size = juce::jmin(blockSize, numSamples - start);
+            block.size = size;
+            block.lostFrom = std::exchange(lostFrom, 0);
+            block.lostTo = std::exchange(lostTo, 0);
             for (int ch = 0; ch < 2; ++ch)
                 std::copy_n(data[juce::jmin(ch, channels - 1)] + start, block.size, block.data[ch]);
         }
     }
 
+    /** When nothing is recorded after a loss, there is no block to tell of it. */
+    void Player::tellLoss()
+    {
+        if (lostTo <= lostFrom || recorded.getFreeSpace() < 1)
+            return;
+        const auto scope = recorded.write(1);
+        auto& block = recordedBlocks[(size_t) scope.startIndex1];
+        block.position = lostTo;
+        block.rate = rate.load(std::memory_order_relaxed);
+        block.size = 0;
+        block.lostFrom = std::exchange(lostFrom, 0);
+        block.lostTo = std::exchange(lostTo, 0);
+    }
+
     void Player::cut()
     {
+        tellLoss();
         if (playing.load(std::memory_order_relaxed))
             playing = false;
         fade = 0.0f;
@@ -183,7 +210,9 @@ namespace norm
         // The louder one is turned down, never the other one up: that could clip.
         const auto louder = sameLoudness.load(std::memory_order_relaxed) ? change.load(std::memory_order_relaxed) : 0.0f;
         const auto wantedA = dbToGain(juce::jmin(0.0f, louder)), wantedB = dbToGain(juce::jmin(0.0f, -louder));
-        const auto wantedSide = corrected.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedOnly = difference.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedFold = mono.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const auto wantedSide = wantedOnly > 0.0f || corrected.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -218,6 +247,8 @@ namespace norm
                     heardRequest = wanted;
                     fade = 0.0f;
                     side = wantedSide;
+                    only = wantedOnly;
+                    fold = wantedFold;
                     gainA = wantedA;
                     gainB = wantedB;
                 }
@@ -233,12 +264,21 @@ namespace norm
 
             fade = juce::jlimit(0.0f, 1.0f, fade + (playing.load(std::memory_order_relaxed) ? step : -step));
             side += speed * (wantedSide - side);
+            only += speed * (wantedOnly - only);
+            fold += speed * (wantedFold - fold);
             gainA += speed * (wantedA - gainA);
             gainB += speed * (wantedB - gainB);
+            float sound[2];
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const auto a = block.a[ch][offset] * gainA, b = (block.b[ch][offset] + only * (block.c[ch][offset] - block.b[ch][offset])) * gainB;
+                sound[ch] = a + side * (b - a);
+            }
+            const auto middle = channels > 1 ? 0.5f * (sound[0] + sound[1]) : sound[0];
             for (int ch = 0; ch < channels; ++ch)
             {
-                const auto a = block.a[juce::jmin(ch, 1)][offset] * gainA, b = block.b[juce::jmin(ch, 1)][offset] * gainB;
-                data[ch][i] += fade * (a + side * (b - a) - data[ch][i]);
+                const auto now = sound[juce::jmin(ch, 1)];
+                data[ch][i] += fade * (now + fold * (middle - now) - data[ch][i]);
             }
             heard.store((double) (block.position + offset) / sampleRate, std::memory_order_relaxed);
             ++offset;
@@ -293,6 +333,8 @@ namespace norm
                 chunkData.assign((size_t) chunkFrames * 2, 0.0f);
                 bytes.resize((size_t) chunkFrames * bytesPerFrame);
             }
+            if (block.lostTo > block.lostFrom)
+                addHole(block.lostFrom, block.lostTo);
             if (block.position < 0 || block.position + block.size > (juce::int64) maxChunks * chunkFrames)
                 continue;
             for (int i = 0; i < block.size;)
@@ -306,10 +348,51 @@ namespace norm
                     chunkData[(size_t) (first + k) * 2 + 1] = block.data[1][i + k];
                 }
                 unsaved = true;
+                fillHole(chunk, first, n);
                 i += n;
             }
         }
         return any;
+    }
+
+    void Player::addHole(juce::int64 lost, juce::int64 end)
+    {
+        lost = juce::jmax((juce::int64) 0, lost);
+        end = juce::jmin(end, (juce::int64) maxChunks * chunkFrames);
+        const juce::ScopedLock sl(indexLock);
+        while (lost < end)
+        {
+            const auto second = (int) (lost / chunkFrames);
+            const auto start = (juce::int64) second * chunkFrames;
+            const juce::Range<int> hole((int) (lost - start), (int) (juce::jmin(end, start + chunkFrames) - start));
+            const auto known = holes.find(second);
+            holes[second] = known == holes.end() ? hole : known->second.getUnionWith(hole);
+            lost = start + chunkFrames;
+        }
+        problem = Problem::tooSlow;
+    }
+
+    /** Playing the place again closes it, from the front or from the back. */
+    void Player::fillHole(int second, int first, int size)
+    {
+        const juce::ScopedLock sl(indexLock);
+        const auto hole = holes.find(second);
+        if (hole == holes.end())
+            return;
+        auto start = hole->second.getStart(), end = hole->second.getEnd();
+        if (first <= start && first + size > start)
+            start = first + size;
+        if (first < end && first + size >= end)
+            end = first;
+        if (start < end)
+        {
+            hole->second = { start, end };
+            return;
+        }
+        holes.erase(hole);
+        auto slow = Problem::tooSlow;
+        if (holes.empty())
+            problem.compare_exchange_strong(slow, Problem::none);
     }
 
     void Player::openChunk(int index)
@@ -410,6 +493,7 @@ namespace norm
         {
             const juce::ScopedLock sl(indexLock);
             slots.clear();
+            holes.clear();
         }
         freeSlots.clear();
         nextSlot = 0;
@@ -455,11 +539,26 @@ namespace norm
                 outRate = rate;
                 original.prepare(outRate, numChannels);
                 processed.prepare(outRate, numChannels);
+                untouched.prepare(outRate, numChannels);
                 for (auto& r : resampler)
                     r.reset();
                 outPosition = (juce::int64) ((from - runIn) * outRate);
                 tapePosition = (juce::int64) ((from - runIn) * tapeRate);
             }
+        }
+
+        // The same way through all filters that shift the phase, but nothing works. What is left when it is taken away from the
+        // corrected sound is then the work, and not the way.
+        auto idle = now;
+        idle.maxCompressionDb = 0.0f;
+        idle.ceilingDb = 60.0f;
+        for (auto& t : idle.tracks)
+        {
+            t.toneDb = {};
+            for (auto& share : t.monoShare)
+                share = juce::jmin(share, 1.0e-9f);   // not 0: the filters of mono repair stay in the way, and add nothing
+            t.monoGain.fill(1.0f);
+            t.liftDb = 0.0f;
         }
 
         const auto enough = juce::jlimit(8, numPlayed - 1, (int) (0.25 * outRate) / blockSize);
@@ -472,6 +571,7 @@ namespace norm
             auto& block = playedBlocks[(size_t) start1];
             float* a[2] = { block.a[0], block.a[1] };
             float* b[2] = { block.b[0], block.b[1] };
+            float* c[2] = { block.c[0], block.c[1] };
             if (tapeRate == outRate)
             {
                 readTape(outPosition, blockSize, a);
@@ -490,10 +590,17 @@ namespace norm
                 tapePosition += used;
             }
             for (int ch = 0; ch < 2; ++ch)
+            {
                 std::copy_n(a[ch], blockSize, b[ch]);
+                std::copy_n(a[ch], blockSize, c[ch]);
+            }
             const auto seconds = (double) outPosition / outRate;
             original.process(a, numChannels, blockSize, seconds, now, false);
             processed.process(b, numChannels, blockSize, seconds, now, true);
+            untouched.process(c, numChannels, blockSize, seconds, idle, true);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < blockSize; ++i)
+                    c[ch][i] = b[ch][i] - c[ch][i];
 
             for (int band = 0; band < numBands; ++band)
                 block.work.bands[(size_t) band] = processed.getBandReduction(band);
