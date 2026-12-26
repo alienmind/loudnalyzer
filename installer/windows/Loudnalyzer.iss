@@ -2,7 +2,7 @@
 ;
 ; Build from the repo root after building the plugins:
 ;   iscc /DAppVersion=0.2.1 installer\windows\Loudnalyzer.iss
-; Optional: /DArtDir=<folder with VST3\, VST\ and AAX\>  /DOutDir=<output folder>
+; Optional: /DArtDir=<folder with VST3\, VST\, AAX\ and Standalone\>  /DOutDir=<output folder>
 ;
 ; Each component is compiled in only if its artefact exists, so a build with only the VST3
 ; gives an installer with only the VST3. The VST3 is required.
@@ -23,9 +23,13 @@
 #define Vst3Bundle ArtDir + "\VST3\Loudnalyzer.vst3"
 #define Vst2File   ArtDir + "\VST\Loudnalyzer.dll"
 #define AaxBundle  ArtDir + "\AAX\Loudnalyzer.aaxplugin"
+#define AppFile    ArtDir + "\Standalone\Loudnalyzer.exe"
 
 #if !FileExists(Vst3Bundle + "\Contents\x86_64-win\Loudnalyzer.vst3")
   #error VST3 not found. Build Loudnalyzer_VST3 first, or pass /DArtDir=...
+#endif
+#if FileExists(AppFile)
+  #define HaveApp
 #endif
 #if FileExists(Vst2File)
   #define HaveVst2
@@ -68,7 +72,7 @@ UninstallDisplayName=Loudnalyzer {#AppVersion}
 ; Not code signed yet: SmartScreen shows "Windows protected your PC" on first run.
 
 [Messages]
-SelectDirLabel3=Setup keeps its uninstaller here. Plugin folders are chosen on a later page.
+SelectDirLabel3=The standalone app and the uninstaller go here. Plugin folders are chosen on a later page.
 
 [Types]
 Name: "custom"; Description: "Custom"; Flags: iscustom
@@ -77,6 +81,9 @@ Name: "custom"; Description: "Custom"; Flags: iscustom
 Name: "vst3"; Description: "VST3"; Types: custom
 #ifdef HaveVst2
 Name: "vst2"; Description: "VST2"
+#endif
+#ifdef HaveApp
+Name: "standalone"; Description: "Standalone"; Types: custom
 #endif
 #ifdef HaveAax
 Name: "aax"; Description: "AAX (experimental)"; Check: IsAdminInstallMode
@@ -88,8 +95,16 @@ Source: "{#Vst3Bundle}\*"; DestDir: "{code:GetVst3Dir}\Loudnalyzer.vst3"; Compon
 #ifdef HaveVst2
 Source: "{#Vst2File}"; DestDir: "{code:GetVst2Dir}"; Components: vst2; Flags: ignoreversion
 #endif
+#ifdef HaveApp
+Source: "{#AppFile}"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+#endif
 #ifdef HaveAax
 Source: "{#AaxBundle}\*"; DestDir: "{code:GetAaxDir}\Loudnalyzer.aaxplugin"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
+
+#ifdef HaveApp
+[Icons]
+Name: "{autoprograms}\Loudnalyzer"; Filename: "{app}\Loudnalyzer.exe"; Components: standalone
 #endif
 
 [Code]
@@ -138,7 +153,7 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
   if PageID = PluginDirPage.ID then
-    Result := WizardSelectedComponents(False) = '';
+    Result := (WizardSelectedComponents(False) = '') or (WizardSelectedComponents(False) = 'standalone');
 end;
 
 procedure CurPageChanged(CurPageID: Integer);

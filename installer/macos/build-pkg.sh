@@ -30,6 +30,7 @@ AAX_DIR="/Library/Application Support/Avid/Audio/Plug-Ins"
 
 [ -d "$art/VST3/Loudnalyzer.vst3" ] || { echo "no $art/VST3/Loudnalyzer.vst3" >&2; exit 1; }
 have_au=no; [ -d "$art/AU/Loudnalyzer.component" ] && have_au=yes
+have_app=no; [ -d "$art/Standalone/Loudnalyzer.app" ] && have_app=yes
 have_aax=no; [ -d "$art/AAX/Loudnalyzer.aaxplugin/Contents/MacOS" ] && have_aax=yes
 
 mkdir -p "$out"
@@ -65,10 +66,12 @@ EOF
         <line choice="vst3"/>
 EOF
     [ $have_au = yes ] && echo '        <line choice="au"/>'
+    [ $have_app = yes ] && echo '        <line choice="app"/>'
     [ $have_aax = yes ] && echo '        <line choice="aax"/>'
     echo '    </choices-outline>'
     choice vst3 "VST3 plugin" "Loudnalyzer.vst3 into $VST3_DIR. Click the location to change it." true "$VST3_DIR"
     [ $have_au = yes ] && choice au "Audio Unit" "Loudnalyzer.component into $AU_DIR. Logic and GarageBand need this one." true "$AU_DIR"
+    [ $have_app = yes ] && choice app "Standalone" "Loudnalyzer.app into /Applications. Opens the files of an album, without a DAW." true "/Applications"
     # No customLocation: Pro Tools reads AAX only from its system folder.
     [ $have_aax = yes ] && choice aax "AAX (experimental)" "EXPERIMENTAL: never tested in Pro Tools and not PACE-signed, so only Pro Tools Developer loads it." false ""
     echo '</installer-gui-script>'
@@ -103,6 +106,7 @@ component() {
 
 component vst3 "$art/VST3/Loudnalyzer.vst3" "$VST3_DIR"
 [ $have_au = yes ] && component au "$art/AU/Loudnalyzer.component" "$AU_DIR"
+[ $have_app = yes ] && component app "$art/Standalone/Loudnalyzer.app" "/Applications"
 [ $have_aax = yes ] && component aax "$art/AAX/Loudnalyzer.aaxplugin" "$AAX_DIR"
 
 cat > "$work/resources/welcome.txt" <<EOF

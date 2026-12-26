@@ -7,6 +7,7 @@
 #include "Core/Album.h"
 #include "Core/Analyser.h"
 #include "Core/Chain.h"
+#include "Core/FileAlbum.h"
 #include "Core/Player.h"
 #include "Core/Profiles.h"
 #include "Core/Scope.h"
@@ -18,6 +19,7 @@ struct AlbumView
     std::vector<norm::TrackStats> results;   // same order as album.tracks; -100 LUFS: not played yet
     std::vector<float> loudness;             // LUFS of each 100 ms, -100 where silent or not measured
     std::vector<float> correlation;          // the same frames, 0 where silent or not measured
+    bool exact = false;                      // the songs are files: nothing was searched for
     bool listening = false;                  // measuring right now: the album is not complete
     std::vector<double> joins;
     ai::Notes notes;                         // empty, or one entry per track
@@ -85,6 +87,21 @@ public:
     /** Message thread. How the album is drawn, saved with the project. Not a parameter: it changes no sound. */
     void setDetailed(bool);
     bool isDetailed() const;
+
+    /** The app without a DAW: the album comes from files, and is always corrected. Set by the wrapper, or by a test. */
+    void useFiles();
+    bool usesFiles() const { return filesOnly; }
+    /** Message thread. Several files or a folder: a song each. One file: a whole album. Replaces the album that is open,
+        unless there is something wrong with the files: getLoadError(). Reading them goes on after this returns. */
+    void loadFiles(const juce::StringArray& paths);
+    static bool canLoad(const juce::StringArray& paths);
+    bool isLoading() const { return loading.load(); }
+    float getLoadProgress() const { return loadProgress.load(); }
+    juce::String getLoadError() const;
+    /** Where the last files came from. Message thread. */
+    juce::File getFilesFolder() const { return filesFolder; }
+    /** Shows the choice of the sound card. Set by the app. */
+    std::function<void()> showAudioSettings;
 
     /** Message thread. Record what the host plays in Listen, to compare original and corrected here. Saved with the project. */
     void setRecording(bool);
@@ -217,6 +234,27 @@ private:
     };
     ShapeMeter shapeMeter { *this };
     bool measureNext();
+
+    /** Reads the files into the measurement and the recording. */
+    class FileLoader : public juce::Thread
+    {
+    public:
+        explicit FileLoader(LoudnalyzerProcessor& p) : juce::Thread("Loudnalyzer files"), owner(p) {}
+        norm::FileAlbum album;   // set while the thread does not run
+    private:
+        void run() override;
+        juce::String load();
+        LoudnalyzerProcessor& owner;
+    };
+    FileLoader fileLoader { *this };
+    bool filesOnly = false;
+    juce::File filesFolder;
+    std::atomic<bool> loading { false };
+    std::atomic<float> loadProgress { 0.0f };
+    // With the album, under its lock.
+    std::vector<juce::Range<double>> fileSongs;   // empty: the songs are found by silence
+    double loadedTo = 0.0;
+    juce::String loadError;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LoudnalyzerProcessor)
 };

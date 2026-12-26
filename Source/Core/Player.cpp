@@ -176,6 +176,31 @@ namespace norm
         }
     }
 
+    bool Player::store(const float* const* data, int numSamples, juce::int64 position, double sampleRate, const std::function<bool()>& keepGoing)
+    {
+        for (int start = 0; start < numSamples;)
+        {
+            if (! keepGoing() || stopped || ! recording)
+                return false;
+            // What comes in before the old recording is gone would go with it.
+            if (eraseWanted || erasing || recorded.getFreeSpace() < 2)
+            {
+                juce::Thread::sleep(1);
+                continue;
+            }
+            const auto scope = recorded.write(1);
+            auto& block = recordedBlocks[(size_t) scope.startIndex1];
+            block.position = position + start;
+            block.rate = sampleRate;
+            block.size = juce::jmin(blockSize, numSamples - start);
+            block.lostFrom = block.lostTo = 0;
+            for (int ch = 0; ch < 2; ++ch)
+                std::copy_n(data[ch] + start, block.size, block.data[ch]);
+            start += block.size;
+        }
+        return true;
+    }
+
     /** When nothing is recorded after a loss, there is no block to tell of it. */
     void Player::tellLoss()
     {
@@ -298,11 +323,14 @@ namespace norm
         int idle = 0;
         while (! threadShouldExit())
         {
-            if (eraseWanted.exchange(false))
+            if (eraseWanted)
             {
+                erasing = true;   // before the other one goes, so that store() always sees one of them
+                eraseWanted = false;
                 while (recorded.getNumReady() > 0)
                     recorded.read(1);
                 eraseFile();
+                erasing = false;
             }
             const auto saved = saveRecorded();
             idle = saved ? 0 : idle + 1;

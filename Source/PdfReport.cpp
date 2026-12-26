@@ -461,7 +461,7 @@ namespace
             pdf.text(Pdf::shorten(name, right - left - 100.0f, 13.0f, true), left, y, 13.0f, ink, true);
             pdf.text(numbers, right, y, 13.0f, orange, true, juce::Justification::right);
             y += 13.0f;
-            pdf.text(formatTime(p.stats.start) + " on the timeline, " + formatTime(p.stats.end - p.stats.start) + " long. " + level(p.stats.lufs) + " LUFS becomes " + level(p.expectedLufs)
+            pdf.text((p.stats.exact ? juce::String() : formatTime(p.stats.start) + (settings.fromFiles ? " in the file, " : " on the timeline, ")) + formatTime(p.stats.end - p.stats.start) + " long. " + level(p.stats.lufs) + " LUFS becomes " + level(p.expectedLufs)
                          + ". Peak " + level(p.stats.truePeakDb) + " dBTP." + (p.measured ? " Levels measured from the recording." : ""), left, y, 8.0f, soft);
             y += 18.0f;
             pdf.text("Loudness (LUFS). Red: peaks that hold it back.", left + 14.0f, y, 7.0f, soft);

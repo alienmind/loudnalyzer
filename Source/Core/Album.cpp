@@ -158,6 +158,26 @@ namespace norm
         return tracks;
     }
 
+    std::vector<TrackStats> AlbumMap::tracksAt(const std::vector<juce::Range<double>>& songs, double heardTo) const
+    {
+        std::vector<TrackStats> tracks;
+        for (size_t i = 0; i < songs.size() && songs[i].getStart() < heardTo; ++i)
+        {
+            TrackStats t;
+            t.exact = true;
+            t.start = songs[i].getStart();
+            const auto end = juce::jmin(heardTo, songs[i].getEnd());
+            // Also the last frame that is only partly music: its peak counts.
+            t.end = std::ceil(end * framesPerSecond - 1.0e-6) / framesPerSecond;
+            measure(t);
+            t.end = end;
+            t.cutBefore = i == 0 ? 0.0 : tracks.back().cutAfter;
+            t.cutAfter = i + 1 < songs.size() ? 0.5 * (songs[i].getEnd() + songs[i + 1].getStart()) : 1.0e9;
+            tracks.push_back(std::move(t));
+        }
+        return tracks;
+    }
+
     void AlbumMap::measure(TrackStats& t) const
     {
         const auto first = juce::jlimit(0, (int) frames.size(), juce::roundToInt(t.start / frameSeconds));

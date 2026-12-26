@@ -11,6 +11,9 @@ namespace
     constexpr const char* recordedIntro =
         "Each file sounds like B Corrected, with the settings of this moment, without the silence around it.\n"
         "24 bit WAV at the rate of the project, in a new folder. Nothing is overwritten.";
+    constexpr const char* filesIntro =
+        "Each file sounds like B Corrected, with the settings of this moment.\n"
+        "24 bit WAV in a new folder. Your own files are not changed, and nothing is overwritten.";
     constexpr const char* droppedIntro =
         "Each file keeps only its song, numbered, without the silence around it.\n"
         "The sound is copied as it is, into a new folder next to your files, which are not changed.";
@@ -235,7 +238,8 @@ bool SplitPanel::canRead(const juce::StringArray& paths)
 
 void SplitPanel::choose()
 {
-    chooser = std::make_unique<juce::FileChooser>("Where to put the tracks", juce::File::getSpecialLocation(juce::File::userMusicDirectory));
+    chooser = std::make_unique<juce::FileChooser>("Where to put the tracks", processor.getFilesFolder().isDirectory()
+                                                      ? processor.getFilesFolder() : juce::File::getSpecialLocation(juce::File::userMusicDirectory));
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                          [this](const juce::FileChooser& c)
                          {
@@ -358,15 +362,16 @@ juce::Rectangle<int> SplitPanel::getCard() const
 
 void SplitPanel::paint(juce::Graphics& g)
 {
-    auto area = drawDialog(g, getLocalBounds(), getCard(), "Export as split tracks");
+    auto area = drawDialog(g, getLocalBounds(), getCard(), processor.usesFiles() ? "Export songs" : "Export as split tracks");
     g.setColour(cyan);
     g.setFont(uiFont(13.0f, true));
-    g.drawText(files.empty() ? "One corrected file per track, straight from the recorded sound."
+    g.drawText(processor.usesFiles() ? "One corrected file per track."
+               : files.empty() ? "One corrected file per track, straight from the recorded sound."
                              : "Cut out of the files you dropped.",
                area.removeFromTop(24), juce::Justification::centredLeft);
     g.setColour(text);
     g.setFont(uiFont(13.0f));
-    g.drawFittedText(files.empty() ? recordedIntro : droppedIntro, area.removeFromTop(40), juce::Justification::centredLeft, 3);
+    g.drawFittedText(processor.usesFiles() ? filesIntro : files.empty() ? recordedIntro : droppedIntro, area.removeFromTop(40), juce::Justification::centredLeft, 3);
     if (busy)
     {
         const auto bar = area.removeFromTop(14).withTrimmedTop(8).toFloat();

@@ -8,7 +8,7 @@ namespace norm
     enum class Priority { high, medium, low };
     /** What the reader has to do with it, in the order of the list. none: no heading, as for the notes of an AI. */
     enum class Kind { none, fix, check, does };
-    /** "To fix", "To check by ear", "What the plugin does". Empty for none. */
+    /** "To fix", "To check by ear", "What Loudnalyzer does". Empty for none. */
     const char* kindName(Kind);
 
     /** One thing to do, and the measurement behind it. */
@@ -29,6 +29,7 @@ namespace norm
         double start = 0.0, end = 0.0;           // seconds, first and last sound
         bool wholeHeard = true;                  // measured without holes, and with some silence at both ends
         double cutBefore = 0.0, cutAfter = 0.0;  // quietest place of the gap on each side
+        bool exact = false;                      // from a file of its own: start and end are known, not found by silence
         float lufs = silenceDb, range = 0.0f;    // integrated (gated), LRA
         float shortTermMax = silenceDb, momentaryMax = silenceDb;
         float truePeakDb = silenceDb;
@@ -55,6 +56,10 @@ namespace norm
         /** Cuts the album at the silences. A silence that contains one of the join times (seconds)
             is not a cut. */
         std::vector<TrackStats> findTracks(const Settings&, const std::vector<double>& joins) const;
+
+        /** The songs of files, by their start and end in seconds. A silence means nothing here. heardTo: only what lies
+            before it was measured yet. */
+        std::vector<TrackStats> tracksAt(const std::vector<juce::Range<double>>& songs, double heardTo) const;
 
         /** Fills in the levels of a track from its start and end. */
         void measure(TrackStats&) const;

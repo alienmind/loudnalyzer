@@ -8,7 +8,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Loudnalyzer VERSION 0.2.1 LANGUAGES C CXX)
+project(Loudnalyzer VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -77,13 +77,13 @@ option(LOUDNALYZER_BUILD_TESTS "Build the LoudnalyzerTests console app" ON)
 # AU exists only on macOS. AAX is EXPERIMENTAL: built with the AAX SDK bundled in JUCE 8, never
 # tested in Pro Tools, and not PACE-signed, so it loads only in Pro Tools Developer.
 if(APPLE)
-    set(LOUDNALYZER_FORMATS VST3 AU AAX)
+    set(LOUDNALYZER_FORMATS VST3 AU AAX Standalone)
 elseif(LOUDNALYZER_WINDOWS7)
-    set(LOUDNALYZER_FORMATS VST3 VST)
+    set(LOUDNALYZER_FORMATS VST3 VST Standalone)
 elseif(WIN32)
-    set(LOUDNALYZER_FORMATS VST3 VST AAX)
+    set(LOUDNALYZER_FORMATS VST3 VST AAX Standalone)
 else()
-    set(LOUDNALYZER_FORMATS VST3)
+    set(LOUDNALYZER_FORMATS VST3 Standalone)
 endif()
 
 # Hosts find the plugin in saved projects by these codes. Never change them after a release.
@@ -94,6 +94,7 @@ juce_add_plugin(Loudnalyzer
     PLUGIN_CODE Ldnz
     FORMATS ${LOUDNALYZER_FORMATS}
     PRODUCT_NAME "Loudnalyzer"
+    ICON_BIG doc/design/B_icon/loudnalyzer_icon_dark_1024x1024.png
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -114,6 +115,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/Core/Splitter.cpp
     Source/Core/SongFiles.cpp
     Source/Core/Player.cpp
+    Source/Core/FileAlbum.cpp
     Source/Ai/Engineer.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -125,6 +127,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/PdfReport.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)
+target_sources(Loudnalyzer_Standalone PRIVATE Source/Standalone.cpp)
 
 # The mastering engineer prompt is a text file so it can be edited without touching code.
 juce_add_binary_data(LoudnalyzerPrompt HEADER_NAME PromptData.h NAMESPACE PromptData
@@ -142,6 +145,7 @@ target_compile_definitions(Loudnalyzer PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1
     LOUDNALYZER_VERSION="${PROJECT_VERSION}"
 )
 

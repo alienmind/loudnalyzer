@@ -105,7 +105,7 @@ Neither now. The extension only for gapless albums and song names. Satellites ar
     the clip is not +2 dB at the end. Measure again afterwards.
   - Finer: put the plugin on single tracks or stems and compare those, for real clash detection.
     The master alone cannot tell which instrument clashes.
-- Fill the table from files dropped on the window, without a DAW playing. Today they are only cut and measured there.
+- App without a DAW: change the order of the songs by hand, and save the album as a project.
 - Cuts by hand, for albums without silence between the tracks.
 
 ## Release
