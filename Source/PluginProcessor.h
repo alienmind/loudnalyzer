@@ -95,7 +95,7 @@ public:
         unless there is something wrong with the files: getLoadError(). Reading them goes on after this returns. */
     void loadFiles(const juce::StringArray& paths);
     static bool canLoad(const juce::StringArray& paths);
-    bool isLoading() const { return loading.load(); }
+    bool isLoading() const { const juce::ScopedLock sl(albumLock); return loading; }   // with the lock: the view is complete once it says no
     float getLoadProgress() const { return loadProgress.load(); }
     juce::String getLoadError() const;
     /** Where the last files came from. Message thread. */
