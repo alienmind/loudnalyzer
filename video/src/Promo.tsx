@@ -3,7 +3,7 @@
 import { AbsoluteFill, Audio, Img, Sequence, continueRender, delayRender, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import config from '../video.config.json';
 
-type Overlay = 'hook' | 'title' | 'listen' | 'corrected' | 'compare' | 'polish' | 'files' | 'windows7' | 'end';
+type Overlay = 'hook' | 'title' | 'listen' | 'corrected' | 'compare' | 'polish' | 'files' | 'windows7' | 'end' | 'corrections' | 'advice' | 'report' | 'ai' | 'app' | 'formats';
 
 /** One caption sentence, in seconds from the start of the scene's voice. */
 export type Cue = { text: string; start: number; end: number };
@@ -70,11 +70,15 @@ export const Promo = ({ scenes, songs }: PromoProps) => {
   const quietFrom = compare.length ? compare[0].from : durationInFrames;
   const last = compare[compare.length - 1];
   const quietTo = last ? last.from + last.frames : durationInFrames;
+  // The music stops with the end card. What comes behind it is an annex.
+  const end = scenes.find((s) => s.overlay === 'end');
+  const musicTo = end ? end.from + end.frames : durationInFrames;
 
   return (
-    <AbsoluteFill style={{ background: C.night }}>
+    <AbsoluteFill style={{ background: '#000' }}>
       {scenes.map((s) => (
         <Sequence key={s.id} from={s.from} durationInFrames={s.frames}>
+          <AbsoluteFill style={{ background: C.night }} />
           <Picture scene={s} songs={songs} />
           {s.overlay !== 'end' ? <Caption cues={s.cues} delay={s.voiceDelay} /> : null}
           <Sequence from={Math.round(s.voiceDelay * fps)}>
@@ -97,13 +101,13 @@ export const Promo = ({ scenes, songs }: PromoProps) => {
       <Sequence from={0} durationInFrames={Math.max(1, quietFrom)}>
         <Audio src={staticFile(BED.src)} volume={(f) => bed(f / fps) * interpolate(f, [quietFrom - BED.fade * fps, quietFrom], [1, 0], clamp)} />
       </Sequence>
-      {quietTo < durationInFrames ? (
-        <Sequence from={quietTo}>
+      {quietTo < musicTo ? (
+        <Sequence from={quietTo} durationInFrames={musicTo - quietTo}>
           <Audio
             src={staticFile(BED.src)}
             startFrom={Math.round(BED.again * fps)}
             volume={(f) =>
-              bed((quietTo + f) / fps) * interpolate(f, [0, BED.fade * fps], [0, 1], clamp) * interpolate(quietTo + f, [durationInFrames - 1.6 * fps, durationInFrames - 2], [1, 0], clamp)
+              bed((quietTo + f) / fps) * interpolate(f, [0, BED.fade * fps], [0, 1], clamp) * interpolate(quietTo + f, [musicTo - 1.6 * fps, musicTo - 2], [1, 0], clamp)
             }
           />
         </Sequence>
@@ -149,6 +153,45 @@ const Picture = ({ scene, songs }: { scene: SceneData; songs: Song[] }) => {
         </Sequence>
       );
     }
+    case 'corrections': {
+      const second = cueFrame(scene, 1);
+      return frame < second ? (
+        <Window src={shot('corrections', 0)} from={FULL} to={[0.24, 0.06, 0.56]} frames={Math.round(second * 0.45)} />
+      ) : (
+        <Sequence from={second} layout="none">
+          <Window src={shot('corrections', 1)} from={[0.13, 0.11, 0.74]} to={[0.16, 0.13, 0.68]} frames={scene.frames - second} />
+        </Sequence>
+      );
+    }
+    case 'advice': {
+      // The advice, the click on its time, and where it leads.
+      const second = cueFrame(scene, 2) + 14;
+      return frame < second ? (
+        <>
+          <Window src={shot('advice', 0)} from={FULL} to={ADVICE} frames={Math.round(second * 0.35)} />
+          <Pointer from={second - 40} click={second - 8} />
+        </>
+      ) : (
+        <Sequence from={second} layout="none">
+          <Window src={shot('advice', 1)} from={ADVICE} to={[0, 0.17, 0.7]} frames={24} />
+        </Sequence>
+      );
+    }
+    case 'report':
+      return <Report frames={scene.frames} />;
+    case 'ai':
+      return <Window src={shot('ai', 0)} from={[0.12, 0.18, 0.76]} to={[0.23, 0.27, 0.54]} frames={Math.round(scene.frames * 0.4)} />;
+    case 'app': {
+      const drop = cueFrame(scene, 2) + 34;
+      return (
+        <>
+          <Window src={shot('app', frame < drop ? 0 : 1)} from={FULL} to={FULL} frames={1} enter />
+          <Drop from={cueFrame(scene, 2) - 8} to={drop} />
+        </>
+      );
+    }
+    case 'formats':
+      return <Formats />;
     case 'files':
       return <Window src={shot('files', 0)} from={FULL} to={[0.17, 0.08, 0.66]} frames={Math.round(scene.frames * 0.5)} />;
     case 'windows7':
@@ -156,6 +199,94 @@ const Picture = ({ scene, songs }: { scene: SceneData; songs: Song[] }) => {
     case 'end':
       return <EndCard frames={scene.frames} />;
   }
+};
+
+/** The first frame of a sentence. */
+const cueFrame = (scene: SceneData, i: number) => (scene.cues[i] ? Math.round((scene.voiceDelay + scene.cues[i].start) * 30) - 4 : scene.frames);
+const ADVICE: Box = [0.6, 0.6, 0.4];
+
+const ARROW = 'M1 1v19l4.6-4.4 3 7 3-1.3-3-6.8h6.4z';
+
+/** The mouse goes to the time in the advice and clicks it. Its place is the one in ADVICE. */
+const Pointer = ({ from, click }: { from: number; click: number }) => {
+  const frame = useCurrentFrame();
+  const v = useVertical();
+  const m = ease(interpolate(frame, [from, click - 5], [0, 1], clamp));
+  const w = v ? 1040 : 1250;
+  const x = (useVideoConfig().width - w) / 2 + POINT[0] * w + (1 - m) * 260;
+  const y = (v ? 470 : 36) + POINT[1] * ((w * 880) / 1280) + (1 - m) * 200;
+  const ring = interpolate(frame, [click, click + 8], [0, 1], clamp);
+  return frame < from ? null : (
+    <>
+      {frame >= click ? <div style={{ position: 'absolute', left: x - 40 * ring, top: y - 40 * ring, width: 80 * ring, height: 80 * ring, borderRadius: 99, border: `4px solid ${C.cyan}`, opacity: 1 - ring * 0.6 }} /> : null}
+      <svg width="44" height="64" viewBox="0 0 17 25" style={{ position: 'absolute', left: x, top: y }}>
+        <path d={ARROW} fill="#fff" stroke="#000" strokeWidth="1.3" />
+      </svg>
+    </>
+  );
+};
+/** The time in the advice, inside what ADVICE shows, from 0 to 1. */
+const POINT = [0.335, 0.68];
+
+/** The two pages of a real report, first whole, then the part to work through. */
+const Report = ({ frames }: { frames: number }) => {
+  const frame = useCurrentFrame();
+  const v = useVertical();
+  const a = ease(interpolate(frame, [0, 14], [0, 1], clamp));
+  const near = ease(interpolate(frame, [frames * 0.42, frames * 0.42 + 26], [0, 1], clamp));
+  const w = v ? 760 : 610;
+  return (
+    <AbsoluteFill style={{ alignItems: 'center', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', gap: 46, marginTop: v ? 440 : 40, opacity: a, transformOrigin: v ? '20% 62%' : '26% 74%', transform: `translateY(${(1 - a) * 40}px) scale(${1 + near * (v ? 0.35 : 1.05)})` }}>
+        {(v ? [0] : [0, 1]).map((i) => (
+          <Img key={i} src={shot('report', i)} style={{ width: w, borderRadius: 6, boxShadow: '0 30px 90px rgba(0,0,0,.8)' }} />
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+/** Three songs dropped on the app. */
+const Drop = ({ from, to }: { from: number; to: number }) => {
+  const frame = useCurrentFrame();
+  const v = useVertical();
+  if (frame < from || frame >= to) return null;
+  const m = ease(interpolate(frame, [from, to - 8], [0, 1], clamp));
+  return (
+    <AbsoluteFill style={{ alignItems: 'center' }}>
+      <div style={{ position: 'absolute', top: (v ? 470 : 36) + 210 + (1 - m) * 420, display: 'flex', gap: 18, fontFamily: FONT, fontSize: 28, fontWeight: 600, opacity: interpolate(frame, [from, from + 6, to - 5, to], [0, 1, 1, 0], clamp) }}>
+        {['01 - Night Drive.wav', '02 - Neon Rain.wav', '03 - Last Train.wav'].map((name) => (
+          <div key={name} style={{ padding: '16px 24px', borderRadius: 12, background: C.cyan, color: C.night, boxShadow: '0 16px 40px rgba(0,0,0,.6)' }}>{name}</div>
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const Formats = () => {
+  const frame = useCurrentFrame();
+  const v = useVertical();
+  const cards = [
+    ['VST3', 'Windows and macOS'],
+    ['VST2', 'Windows'],
+    ['Audio Unit', 'macOS'],
+    ['App', 'Windows and macOS'],
+  ];
+  return (
+    <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', paddingBottom: v ? 260 : 130 }}>
+      <div style={{ display: 'flex', flexDirection: v ? 'column' : 'row', gap: 34, fontFamily: FONT }}>
+        {cards.map(([name, where], i) => {
+          const a = ease(interpolate(frame, [i * 9 + 4, i * 9 + 18], [0, 1], clamp));
+          return (
+            <div key={name} style={{ width: v ? 760 : 390, padding: v ? '34px 0' : '70px 0', borderRadius: 22, background: C.panel, border: '2px solid rgba(95,212,230,.35)', textAlign: 'center', opacity: a, transform: `translateY(${(1 - a) * 30}px)` }}>
+              <div style={{ fontSize: 62, fontWeight: 800, color: C.cyan }}>{name}</div>
+              <div style={{ fontSize: 30, fontWeight: 500, color: C.dim, marginTop: 14 }}>{where}</div>
+            </div>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
+  );
 };
 
 const Window = ({ src, from, to, frames, enter }: { src: string; from: Box; to: Box; frames: number; enter?: boolean }) => {
@@ -271,7 +402,7 @@ const Windows7 = ({ punchline, click }: { punchline: number; click: number }) =>
             {button('Never', m > 0.9 || pressed)}
           </div>
           <svg width="34" height="50" viewBox="0 0 17 25" style={{ position: 'absolute', right: 90 + (1 - m) * 420, bottom: 14 + (1 - m) * 190, opacity: b, transform: `scale(${pressed && frame < click + 6 ? 0.85 : 1})` }}>
-            <path d="M1 1v19l4.6-4.4 3 7 3-1.3-3-6.8h6.4z" fill="#fff" stroke="#000" strokeWidth="1.3" />
+            <path d={ARROW} fill="#fff" stroke="#000" strokeWidth="1.3" />
           </svg>
         </div>
       </div>
@@ -291,7 +422,7 @@ const Caption = ({ cues, delay }: { cues: Cue[]; delay: number }) => {
   return (
     <AbsoluteFill style={{ justifyContent: 'flex-end', alignItems: 'center', paddingBottom: v ? 430 : 46 }}>
       <div style={{ fontFamily: FONT, fontSize: v ? 50 : 44, fontWeight: 600, color: '#fff', background: 'rgba(8,10,14,.86)', padding: '14px 30px', borderRadius: 16, maxWidth: v ? 940 : 1300, textAlign: 'center', textWrap: 'balance', opacity: appear, transform: `translateY(${(1 - appear) * 12}px)` }}>
-        {cues[i].text}
+        {cues[i].text.replace('zero point three', '0.3')}
       </div>
     </AbsoluteFill>
   );
@@ -312,7 +443,7 @@ const EndCard = ({ frames }: { frames: number }) => {
       <div style={{ fontSize: v ? 48 : 42, fontWeight: 600, marginTop: 14, textWrap: 'balance' }}>The last touch before your album goes out</div>
       <div style={{ marginTop: 34, opacity: url, transform: `translateY(${(1 - url) * 12}px)` }}>
         <div style={{ fontSize: v ? 58 : 56, fontWeight: 800, color: C.amber }}>{config.url}</div>
-        <div style={{ fontSize: v ? 38 : 30, marginTop: 12, color: C.dim }}>Free and open source. VST3 for Windows.</div>
+        <div style={{ fontSize: v ? 38 : 30, marginTop: 12, color: C.dim }}>Free and open source. Windows and macOS.</div>
       </div>
       <div style={{ position: 'absolute', left: 60, right: 60, textWrap: 'balance', bottom: v ? 420 : 28, fontSize: v ? 24 : 20, color: C.dim }}>Music: Dark Cyber Jam by AlienMind, and SIERRA VEINS - Unbroken (AlienMind Extended Club Mix). Levels set apart for this demo.</div>
     </AbsoluteFill>

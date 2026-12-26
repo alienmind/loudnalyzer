@@ -1,0 +1,90 @@
+{
+  "title": "Loudnalyzer 0.3.0",
+  "language": "en",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "voice": "Your album is mixed. But every song comes out at a different level.",
+      "overlay": "hook"
+    },
+    {
+      "id": "02-what",
+      "voice": "Loudnalyzer evens out the loudness of a whole album. This is version zero point three.",
+      "overlay": "title"
+    },
+    {
+      "id": "03-listen",
+      "voice": "Put it last on your master, and play the album once. It finds every song and measures it.",
+      "overlay": "listen"
+    },
+    {
+      "id": "04-correct",
+      "voice": "Each song gets one gain, changed only between songs. Your dynamics stay yours.",
+      "overlay": "corrected"
+    },
+    {
+      "id": "05-original",
+      "voice": "Here's the original.",
+      "sound": "original",
+      "overlay": "compare"
+    },
+    {
+      "id": "06-corrected",
+      "voice": "And here it is, corrected.",
+      "sound": "corrected",
+      "overlay": "compare"
+    },
+    {
+      "id": "07-corrections",
+      "voice": "It also suggests small corrections: for tone, for peaks, for mono speakers. Each one has its own switch, and you set the limits.",
+      "overlay": "corrections"
+    },
+    {
+      "id": "08-advice",
+      "voice": "Some things are better fixed in the mix. So it tells you what, where, and by how much. Click on a time, and you're there.",
+      "overlay": "advice"
+    },
+    {
+      "id": "09-report",
+      "voice": "Take it all with you as a PDF: the loudness of every song, with graphs, and a mixing guide to work through by hand.",
+      "overlay": "report"
+    },
+    {
+      "id": "10-ai",
+      "voice": "Want a second opinion? Ask an AI, with your own key. It gets the measurements, never your music. It only advises. Use it with care.",
+      "overlay": "ai"
+    },
+    {
+      "id": "11-app",
+      "voice": "No DAW open? There's an app now. Drop your finished files on it. Names and cover come along.",
+      "overlay": "app"
+    },
+    {
+      "id": "12-files",
+      "voice": "Then export the songs: WAV, FLAC, AIFF or MP3, named and tagged.",
+      "overlay": "files"
+    },
+    {
+      "id": "13-formats",
+      "voice": "It comes as VST3, VST2 and Audio Unit, for Windows and Mac.",
+      "overlay": "formats"
+    },
+    {
+      "id": "14-honest",
+      "voice": "It won't master your album for you. It makes the songs sit together.",
+      "overlay": "corrected"
+    },
+    {
+      "id": "15-end",
+      "voice": "Loudnalyzer. Free and open source, at alienmind dot e u.",
+      "overlay": "end"
+    },
+    {
+      "id": "16-windows7",
+      "voice": "Oh, and there's a Windows 7 build. For those who never let go.",
+      "say": "[deadpan] Oh, and there's a Windows 7 build. [sighs] [sarcastic] For those... who never let go. [chuckles]",
+      "pauseBefore": 2.0,
+      "overlay": "windows7"
+    }
+  ]
+}

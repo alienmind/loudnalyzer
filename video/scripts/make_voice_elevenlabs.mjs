@@ -2,7 +2,8 @@
 // Taken from ../dawcam/video/scripts/make_voice_elevenlabs.mjs. The voice, model and settings are in
 // video.config.json (`elevenlabs`).
 //
-//   node scripts/make_voice_elevenlabs.mjs          the promo
+//   node scripts/make_voice_elevenlabs.mjs          the first promo
+//   node scripts/make_voice_elevenlabs.mjs promo3   the one of 0.3.0
 //   node scripts/make_voice_elevenlabs.mjs voices   lists the account's premade voices, makes no speech
 //
 // The key: ELEVENLABS_API_KEY, from the environment or from a .env at the repository root. It is never printed.
@@ -37,7 +38,7 @@ if (what === 'voices') {
 }
 
 if (!settings.voiceId) throw new Error('Set elevenlabs.voiceId in video/video.config.json');
-const SCRIPTS = { promo: 'script.json' };
+const SCRIPTS = { promo: 'script.json', promo3: 'script-0.3.0.json' };   // and their folder in tmp/
 const scriptFile = SCRIPTS[what] ?? 'script.json';
 const assets = join(root, 'tmp', SCRIPTS[what] ? what : 'promo');
 const out = join(assets, 'voice', config.voice);
@@ -96,6 +97,8 @@ const SAY = [
 	[/\bWAV\b/g, 'wave'],
 	[/\bFLAC\b/g, 'flack'],
 	[/\bMP3\b/g, 'M P 3'],
+	[/\bAIFF\b/g, 'A I F F'],
+	[/\bVST(\d)\b/g, 'V S T $1'],
 ];
 const spoken = (text) => SAY.reduce((t, [from, to]) => t.replace(from, to), text);
 

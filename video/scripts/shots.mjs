@@ -1,4 +1,4 @@
-// Pictures of the real plugin window for the promo, and the real sound of its A/B player, into tmp/promo/shots/.
+// Pictures of the real plugin window for the promo, and the real sound of its A/B player, into tmp/promo3/shots/.
 // Needs the album (pnpm album) and a Release build of LoudnalyzerTests.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -13,5 +13,6 @@ if (!tests) {
 	console.error('No LoudnalyzerTests: cmake --build build --config Release --target LoudnalyzerTests');
 	process.exit(1);
 }
-mkdirSync(resolve(root, 'tmp/promo/shots'), { recursive: true });
-process.exit(spawnSync(tests, ['--video', 'tmp/promo/source/album.wav', 'tmp/promo/shots'], { cwd: root, stdio: 'inherit' }).status ?? 1);
+const folder = process.argv[2] ?? 'promo3';
+mkdirSync(resolve(root, `tmp/${folder}/shots`), { recursive: true });
+process.exit(spawnSync(tests, ['--video', `tmp/${folder}/source/album.wav`, `tmp/${folder}/shots`], { cwd: root, stdio: 'inherit' }).status ?? 1);
