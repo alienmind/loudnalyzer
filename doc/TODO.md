@@ -22,8 +22,7 @@ Only open work. What is built is in `ARCHITECTURE.md`.
 - v0.1.1-beta1 is for Windows 7 only and a VST2, for that user. The DLL passes a load test on Windows 11, which shares its
   header with the plugin. Still to see: a real DAW, and FL Studio on Windows 7. If the VST3 did not load because Windows 7 lacks
   something, the VST2 will not load either: the report tells.
-- The VST2 shows that the DAW plays but measures nothing in Live 13 beta, so 0.2.1 was withdrawn on 26 December 2026. Find out why, and test it in a real
-  DAW before any release has it again. `LoudnalyzerVst2Load` did not see it.
+- The VST2 measures in stereo in Live 13 beta, seen on 26 December 2026. Still to try: other DAWs, and a real Windows 7.
 - Run the Windows 7 version on a real Windows 7: load, sound, window, and Ask AI engineer, because https needs
   TLS 1.2 there.
 - Try VST3 in Reaper, Cubase, Bitwig. AAX in Pro Tools Developer.
