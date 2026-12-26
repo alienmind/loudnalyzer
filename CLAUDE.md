@@ -32,6 +32,7 @@ say what was seen and where.
 Plain ASCII, short sentences. Comments say what the code cannot. `doc/TODO.md` is the only list of
 unfinished work. Scratch goes in `tmp/`. The maintainer decides when to commit and push. One line
 commit messages, `type: what changed`. Nothing credits an AI.
+For texts that people read, and for promo videos, use the skill `technical-writer`. The rules here come first.
 
 Work only in branches, `type/topic`, releases too. Never commit or push to `main` directly: the
 maintainer decides when a branch is merged. A release is tagged only after they tested it and said so.
