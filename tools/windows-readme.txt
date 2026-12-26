@@ -1,4 +1,4 @@
-Loudnalyzer for @SYSTEM@, VST3 and VST2
+Loudnalyzer for @SYSTEM@, as a VST3, a VST2 and an app
 
 Take the 64 bit ZIP for a 64 bit DAW, the 32 bit ZIP for a 32 bit DAW.
 Install one of the two, then scan for plugins again:
@@ -12,6 +12,9 @@ copy Loudnalyzer.dll into the VST folder of your DAW. In FL Studio that is often
 C:\Program Files\VstPlugins.
 
 A project saved with one of them does not open with the other.
+
+Without a DAW: Loudnalyzer.exe opens the WAV, AIFF or FLAC files of an album.
+Put it where you like and start it. It needs no plugin.
 
 Not found? Run loudnalyzer-diagnose.cmd and send the report. It changes and sends nothing.
 

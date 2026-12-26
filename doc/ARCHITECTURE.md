@@ -25,6 +25,20 @@ A gap is `Shortest gap` seconds under `Silence below`. The cut goes in the middl
 quietest stretch, clear of fades and tails. Regions under 3 s join their neighbour. Joins and
 trims are stored as times, so they survive measuring again.
 
+The host tells where each block starts, but not every one does it well: some give the same position to several blocks, or are off
+by some samples. `SongClock` counts the samples while playing goes on and follows the host only when it is off by more than 50 ms.
+
+## Files instead of a DAW
+
+`Source/Standalone.cpp` is the app: a window, a sound card to listen with, and the processor in file mode (`useFiles`). It has no input,
+so the audio thread never measures there. `readFileAlbum` reads the headers and lays the songs out on a timeline of its own: each starts on
+a whole second, at least 2 s after the one before, so the compressors settle in between as they do in a gap. The file thread then
+puts the sound into an `Analyser` of its own and into the recording of the `Player` (`store`, which waits when the queue is full).
+From there on everything is the same as after recording in a DAW: exact levels, playing, export.
+
+Songs from files are cut by `tracksAt`, not `findTracks`: `TrackStats::exact` says so, and the export then writes exactly that length. One file
+without markers or a cue sheet goes through `findTracks`.
+
 ## Plan
 
 `makePlan` is a pure function of tracks, settings and what the user chose per song (`SongChoices`: trims, songs that get only the gain,

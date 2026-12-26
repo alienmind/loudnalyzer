@@ -427,7 +427,8 @@ namespace norm
             }
             song.start = t.start;
             song.end = t.end;
-            widen(loudness, (double) loudness.size() * frameSeconds, t.cutBefore, t.cutAfter, settings.splitSilenceSeconds, song);
+            if (! t.exact)   // a file keeps its length
+                widen(loudness, (double) loudness.size() * frameSeconds, t.cutBefore, t.cutAfter, settings.splitSilenceSeconds, song);
             total += song.end - song.start;
             songs.push_back(song);
         }
@@ -478,7 +479,7 @@ namespace norm
             if (! complete || player.getChanges() != changes)
             {
                 writer = nullptr;
-                return fail(problem.isNotEmpty() ? problem : "The recording changed meanwhile. Stop the DAW and try again");
+                return fail(problem.isNotEmpty() ? problem : "The recording changed meanwhile. Try again when nothing plays");
             }
             if (! writer->flush())
             {

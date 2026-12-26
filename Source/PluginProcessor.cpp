@@ -108,6 +108,8 @@ LoudnalyzerProcessor::LoudnalyzerProcessor()
     touched = std::vector<std::atomic<bool>>((size_t) getParameters().size());
     for (auto* p : getParameters())
         p->addListener(this);
+    if (wrapperType == wrapperType_Standalone)
+        useFiles();
     startThread(juce::Thread::Priority::low);
     shapeMeter.startThread(juce::Thread::Priority::low);
 }
@@ -120,6 +122,7 @@ LoudnalyzerProcessor::~LoudnalyzerProcessor()
         saveOptions();
     cancelPendingUpdate();
     engineer.stop();
+    fileLoader.stopThread(-1);
     shapeMeter.stopThread(-1);
     // No time limit: JUCE kills a thread that is late, and one killed while it holds a lock of Windows freezes the whole
     // DAW. On a busy computer this thread can be late, its priority is low. run() always ends.
@@ -229,6 +232,7 @@ Settings LoudnalyzerProcessor::readSettings() const
     s.toneMatch = get(toneId) >= 0.5f;
     s.silenceLufs = get(silenceId);
     s.minGapSeconds = get(gapId);
+    s.fromFiles = filesOnly;
     for (const auto& a : advancedParameters)
         s.*a.value = get(a.id);
     return s;
@@ -369,7 +373,7 @@ void LoudnalyzerProcessor::update(bool force)
     // A changed setting must be heard at once.
     const auto newSettings = readSettings();
     // After an export some hosts just stop calling, so "playing" alone is not enough.
-    const auto listening = live.playing && mode->load() < 0.5f && lastInputSeconds >= 0.0 && now - lastInputTime < 1000;
+    const auto listening = loading || (live.playing && mode->load() < 0.5f && lastInputSeconds >= 0.0 && now - lastInputTime < 1000);
     if (! force && newSettings == settings && listening == wasListening && (! changed || now - lastPlanTime < 500))
         return;
     settings = newSettings;
@@ -378,7 +382,11 @@ void LoudnalyzerProcessor::update(bool force)
     lastPlanTime = now;
 
     auto next = std::make_shared<AlbumView>();
-    next->album = makePlan(input.findTracks(settings, joins), settings, choices, listening ? lastInputSeconds : -1.0);
+    next->exact = ! fileSongs.empty();
+    auto found = next->exact ? input.tracksAt(fileSongs, loading ? loadedTo : 1.0e9) : input.findTracks(settings, joins);
+    // One that has only started. After loading there is none left, see FileLoader.
+    found.erase(std::remove_if(found.begin(), found.end(), [](const TrackStats& t) { return t.lufs <= silenceDb; }), found.end());
+    next->album = makePlan(std::move(found), settings, choices, listening ? lastInputSeconds : -1.0);
     next->listening = listening;
     planForAudio.write(next->album.plan);
     const auto heard = next->album.plan.trackAt(player.getSeconds());
@@ -475,6 +483,8 @@ std::shared_ptr<const AlbumView> LoudnalyzerProcessor::getView() const
 
 void LoudnalyzerProcessor::clearAlbum()
 {
+    fileLoader.stopThread(-1);   // before the lock: it takes the same one
+    loading = false;
     const juce::ScopedLock sl(albumLock);
     Frame f;
     while (analyser.pop(f) || playerAnalyser.pop(f)) {}
@@ -484,8 +494,161 @@ void LoudnalyzerProcessor::clearAlbum()
     joins.clear();
     choices = {};
     notes = {};
-    notesReply = notesAlbum = aiError = {};
+    notesReply = notesAlbum = aiError = loadError = {};
+    fileSongs.clear();
+    lastInputSeconds = -1.0;
     update(true);
+}
+
+//==============================================================================
+void LoudnalyzerProcessor::useFiles()
+{
+    filesOnly = true;
+    player.setRecording(true);   // the files are read into it. Not saved: in a DAW it is a choice
+    auto* p = parameters.getParameter(modeId);
+    p->setValueNotifyingHost(p->convertTo0to1(1.0f));
+}
+
+namespace
+{
+    std::vector<juce::File> findAudio(const juce::StringArray& paths)
+    {
+        std::vector<juce::File> files;
+        const auto add = [&files](const juce::File& f)
+        {
+            if (isAudioFile(f) && ! f.getFileName().startsWith("._") && std::find(files.begin(), files.end(), f) == files.end())
+                files.push_back(f);
+        };
+        for (const auto& path : paths)
+        {
+            const juce::File file(path);
+            if (file.isDirectory())
+                for (const auto& f : file.findChildFiles(juce::File::findFiles, true))
+                    add(f);
+            else if (file.hasFileExtension("cue"))   // it is read with the file next to it
+                for (const auto* type : { "wav", "flac", "aiff", "aif" })
+                {
+                    if (const auto f = file.withFileExtension(type); f.existsAsFile())
+                        add(f);
+                }
+            else
+                add(file);
+        }
+        return files;
+    }
+}
+
+bool LoudnalyzerProcessor::canLoad(const juce::StringArray& paths)
+{
+    return std::any_of(paths.begin(), paths.end(), [](const juce::String& p)
+                       { const juce::File f(p); return f.isDirectory() || isAudioFile(f) || f.hasFileExtension("cue"); });
+}
+
+juce::String LoudnalyzerProcessor::getLoadError() const
+{
+    const juce::ScopedLock sl(albumLock);
+    return loadError;
+}
+
+void LoudnalyzerProcessor::loadFiles(const juce::StringArray& paths)
+{
+    auto album = readFileAlbum(findAudio(paths));
+    if (album.error.isNotEmpty())
+    {
+        const juce::ScopedLock sl(albumLock);
+        loadError = album.error;
+        return;
+    }
+    clearAlbum();
+    juce::StringArray titles;
+    for (const auto& s : album.songs)
+        titles.add(s.title.replaceCharacters("\r\n", "  ").trim());
+    setAlbumText("fileArtist", album.artist);
+    setAlbumText("fileAlbum", album.album);
+    setAlbumText("fileYear", album.year);
+    setAlbumText("fileArtwork", {});
+    setAlbumText(titlesText, titles.joinIntoString("\n").trimEnd());
+    filesFolder = album.songs.front().file.getParentDirectory();
+    {
+        const juce::ScopedLock sl(albumLock);
+        if (album.exact)
+            for (const auto& s : album.songs)
+                fileSongs.push_back({ s.start, s.end });
+        loadedTo = 0.0;
+    }
+    fileLoader.album = std::move(album);
+    loadProgress = 0.0f;
+    loading = true;
+    fileLoader.startThread();
+}
+
+void LoudnalyzerProcessor::FileLoader::run()
+{
+    const auto error = load();
+    if (threadShouldExit())
+        return;   // whoever stopped it clears the album
+    const juce::ScopedLock sl(owner.albumLock);
+    if (error.isNotEmpty())
+    {
+        owner.player.clear();
+        owner.input.clear();
+        owner.fileSongs.clear();
+        owner.loadError = error;
+    }
+    owner.loading = false;
+    owner.update(true);
+}
+
+juce::String LoudnalyzerProcessor::FileLoader::load()
+{
+    const auto rate = album.rate, length = std::ceil(album.songs.back().end) + 2.0;
+    const auto keepGoing = [this] { return ! threadShouldExit(); };
+    Analyser analyser;
+    analyser.prepare(rate, 2);
+    juce::int64 position = 0;
+    const auto put = [&](const float* const* data, int n)
+    {
+        if (! owner.player.store(data, n, position, rate, keepGoing))
+            return false;
+        analyser.push(data, 2, n, position, false);
+        position += n;
+        const juce::ScopedLock sl(owner.albumLock);
+        for (Frame f; analyser.pop(f);)
+            owner.input.add(f);
+        owner.changed = true;
+        owner.loadedTo = owner.lastInputSeconds = (double) position / rate;
+        owner.loadProgress = (float) (owner.loadedTo / length);
+        return true;
+    };
+
+    const std::vector<float> silence(16384, 0.0f);
+    const float* const nothing[2] = { silence.data(), silence.data() };
+    for (size_t i = 0; i < album.songs.size(); ++i)
+    {
+        const auto error = readFileSong(album.songs[i], rate, put);
+        if (threadShouldExit())
+            return {};
+        if (error.isNotEmpty())
+            return error;
+        // The pause after it, which also makes its last tenth of a second a whole one.
+        const auto next = (juce::int64) std::llround((i + 1 < album.songs.size() ? album.songs[i + 1].start : length) * rate);
+        while (position < next && put(nothing, (int) juce::jmin((juce::int64) silence.size(), next - position))) {}
+        if (threadShouldExit())
+            return {};
+        if (owner.player.getProblem() != Player::Problem::none || position < next)
+            return "The disk is nearly full";
+    }
+    while (owner.player.isBusy() && ! threadShouldExit())
+        wait(10);
+
+    const juce::ScopedLock sl(owner.albumLock);
+    if (! album.exact)
+        return owner.input.findTracks(owner.readSettings(), {}).empty() ? "No song found: all of " + album.songs.front().file.getFileName() + " is silent" : juce::String();
+    const auto tracks = owner.input.tracksAt(owner.fileSongs, 1.0e9);
+    for (size_t i = 0; i < tracks.size(); ++i)
+        if (tracks[i].lufs <= silenceDb)
+            return album.songs[i].file.getFileName() + (album.songs[i].title.isEmpty() ? juce::String() : " (" + album.songs[i].title + ")") + " is silent or too short";
+    return {};
 }
 
 void LoudnalyzerProcessor::setTrim(const TrackStats& t, float db)
@@ -721,7 +884,7 @@ bool LoudnalyzerProcessor::playFrom(double seconds)
 {
     const auto v = getView();
     const auto track = v->album.plan.trackAt(seconds);
-    if (track < 0 || live.playing || mode->load() < 0.5f)
+    if (track < 0 || live.playing || loading || mode->load() < 0.5f)
         return false;
     const auto& t = v->album.tracks[(size_t) track];
     seconds = juce::jlimit(t.stats.start, t.stats.end, seconds);

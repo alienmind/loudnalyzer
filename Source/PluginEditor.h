@@ -50,6 +50,10 @@ public:
     juce::Range<double> getShown() const { return shown; }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
+    /** Without a DAW: the sound card instead of Record. */
+    void useFiles();
+    juce::TextButton soundCardButton { "Output" };
+
     juce::ToggleButton recordToggle { "Record" }, sameToggle { "Match volume" };
     juce::TextButton playButton { "Play" }, originalButton { "A  Original" }, correctedButton { "B  Corrected" }, differenceButton { "C  Difference" }, monoButton { "Mono" };
 
@@ -69,6 +73,7 @@ private:
     juce::Range<double> all { 0.0, 60.0 }, shown { 0.0, 60.0 };
     bool isZoomed = false;
     juce::Range<double> marked;   // the passage of a clicked advice, or empty
+    bool files = false;
     double hovered = -1.0;        // the time under the mouse
     juce::TextButton outButton { "-" }, inButton { "+" }, allButton { "All" };
     PlayerState player;
@@ -161,8 +166,8 @@ public:
     /** To a place of the timeline: selects its song, marks it, and plays it when it can, from a little before. */
     void goTo(double from, double to);
 
-    bool isInterestedInFileDrag(const juce::StringArray& paths) override { return SplitPanel::canRead(paths); }
-    void filesDropped(const juce::StringArray& paths, int, int) override { splitPanel.split(paths); }
+    bool isInterestedInFileDrag(const juce::StringArray& paths) override { return files ? LoudnalyzerProcessor::canLoad(paths) : SplitPanel::canRead(paths); }
+    void filesDropped(const juce::StringArray& paths, int, int) override { files ? processor.loadFiles(paths) : splitPanel.split(paths); }
 
 private:
     void timerCallback() override { refresh(); }
@@ -176,6 +181,11 @@ private:
     juce::String getCellTooltip(int row, int column) override;
 
     void setMode(int);
+    void chooseFiles();
+    /** The app without a DAW: other buttons, columns and texts. */
+    void useFiles();
+    /** The corrected sound is what is heard and exported. Not with files that are still being read. */
+    bool isCorrecting() const;
     void setParameter(const char* id, float value);
     juce::String statusText() const;
     juce::String modeText() const;
@@ -193,6 +203,7 @@ private:
     ui::Look look;
     std::shared_ptr<const AlbumView> view;
     int selected = 0;
+    const bool files;    // no DAW
     int followed = -1;   // the track that is being measured, to show it when it starts
 
     ui::StepButton measureButton { 1, "Listen" }, applyButton { 2, "Correct the sound" };

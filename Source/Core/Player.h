@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <functional>
 #include <map>
 #include <vector>
 #include "Chain.h"
@@ -57,6 +58,9 @@ namespace norm
         void setPlan(const Plan&, float changeDb);
         /** Recorded audio still on its way to the disk. */
         bool isBusy() const { return recorded.getNumReady() > 0 || unsaved.load(); }
+        /** Puts sound on the recording that does not come from the host, two sides, and waits while there is no room for it.
+            False when keepGoing says so, or when the disk is full. Only while the host never plays, and from one thread. */
+        bool store(const float* const* data, int numSamples, juce::int64 position, double sampleRate, const std::function<bool()>& keepGoing);
 
         /** One second of what was recorded, left and right in turn. False when it was not recorded. */
         bool readSecond(int second, std::vector<float>& frames);
@@ -99,7 +103,7 @@ namespace norm
         void readTape(juce::int64 position, int numSamples, float* const* out);
         bool prepareBlocks();
 
-        std::atomic<bool> recording { false }, playing { false }, eraseWanted { false }, unsaved { false };
+        std::atomic<bool> recording { false }, playing { false }, eraseWanted { false }, erasing { false }, unsaved { false };
         std::atomic<bool> stopped { false };  // no room on the disk: keep what is there
         std::atomic<Problem> problem { Problem::none };
 

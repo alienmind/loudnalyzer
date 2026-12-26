@@ -1,4 +1,4 @@
-# One ZIP with the VST3, the VST2, and what the licences ask for: their text, and the way to the source.
+# One ZIP with the VST3, the VST2, the app, and what the licences ask for: their text, and the way to the source.
 param([string] $Build, [string] $Zip, [string] $Commit, [switch] $Windows7)
 $ErrorActionPreference = 'Stop'
 $stage = Join-Path $Build 'package'
@@ -13,5 +13,5 @@ if ($Windows7) {
 Set-Content (Join-Path $stage 'README.txt') ($text -replace "`r?`n", "`r`n") -Encoding ascii
 Copy-Item (Join-Path $Build '_deps/fst-src/LICENSE') (Join-Path $stage 'LICENSE-GPLv3.txt')
 $plugins = Join-Path $Build 'Loudnalyzer_artefacts/Release'
-Compress-Archive -Force -DestinationPath $Zip -Path (Join-Path $plugins 'VST3/Loudnalyzer.vst3'), (Join-Path $plugins 'VST/Loudnalyzer.dll'),
+Compress-Archive -Force -DestinationPath $Zip -Path (Join-Path $plugins 'VST3/Loudnalyzer.vst3'), (Join-Path $plugins 'VST/Loudnalyzer.dll'), (Join-Path $plugins 'Standalone/Loudnalyzer.exe'),
     (Join-Path $PSScriptRoot 'loudnalyzer-diagnose.cmd'), (Join-Path $stage 'README.txt'), (Join-Path $stage 'LICENSE-GPLv3.txt')

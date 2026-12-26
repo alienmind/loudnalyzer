@@ -28,7 +28,7 @@ jobs:
         run: cmake -B build -A x64 "-DLOUDNALYZER_LTO=$env:LTO"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target Loudnalyzer_AAX --target LoudnalyzerTests --target LoudnalyzerVst2Load
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_Standalone --target Loudnalyzer_VST --target Loudnalyzer_AAX --target LoudnalyzerTests --target LoudnalyzerVst2Load
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
@@ -68,7 +68,7 @@ jobs:
         run: cmake -B build -A Win32 "-DLOUDNALYZER_LTO=$env:LTO"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_Standalone --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
@@ -102,7 +102,7 @@ jobs:
         run: cmake -B build -G "Visual Studio 17 2022" -T v143 -A ${{ matrix.platform }} -DLOUDNALYZER_WINDOWS7=ON "-DLOUDNALYZER_LTO=$env:LTO"
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
+        run: cmake --build build --config Release --parallel --target Loudnalyzer_VST3 --target Loudnalyzer_Standalone --target Loudnalyzer_VST --target LoudnalyzerTests --target LoudnalyzerVst2Load
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests.exe
@@ -117,7 +117,7 @@ jobs:
           $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
           $vst3 = (Get-ChildItem build/Loudnalyzer_artefacts/Release/VST3/Loudnalyzer.vst3/Contents -Recurse -Filter Loudnalyzer.vst3 -File).FullName
           $newer = 'PreciseAsFileTime|WaitOnAddress|WakeByAddress|CreateFile2|GetCurrentThreadStackLimits|SetThreadDescription|GetThreadDescription|ForDpi|GetDpiFor|DpiAwarenessContext|GetPointer|PathCch|PackageFamilyName|PackageFullName|api-ms-win|ext-ms-|vcruntime|msvcp|shcore\.dll|dcomp\.dll|combase\.dll|bcryptprimitives\.dll'
-          foreach ($file in $vst3, 'build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll') {
+          foreach ($file in $vst3, 'build/Loudnalyzer_artefacts/Release/VST/Loudnalyzer.dll', 'build/Loudnalyzer_artefacts/Release/Standalone/Loudnalyzer.exe') {
             $imports = & $dumpbin /nologo /imports $file
             if ($LASTEXITCODE -ne 0 -or -not ($imports -match 'KERNEL32.dll')) { throw "Could not read the imports of $file" }
             $bad = $imports -match $newer
@@ -150,7 +150,7 @@ jobs:
         run: cmake -B build -G Xcode -DLOUDNALYZER_LTO=$LTO -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 
       - name: Build
-        run: cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_AU --target Loudnalyzer_AAX --target LoudnalyzerTests -- -quiet
+        run: cmake --build build --config Release --target Loudnalyzer_VST3 --target Loudnalyzer_Standalone --target Loudnalyzer_AU --target Loudnalyzer_AAX --target LoudnalyzerTests -- -quiet
 
       - name: Test
         run: build/LoudnalyzerTests_artefacts/Release/LoudnalyzerTests
@@ -159,7 +159,7 @@ jobs:
       - name: Ad-hoc sign
         run: |
           a=build/Loudnalyzer_artefacts/Release
-          for b in "$a/VST3/Loudnalyzer.vst3" "$a/AU/Loudnalyzer.component" "$a/AAX/Loudnalyzer.aaxplugin"; do
+          for b in "$a/VST3/Loudnalyzer.vst3" "$a/AU/Loudnalyzer.component" "$a/AAX/Loudnalyzer.aaxplugin" "$a/Standalone/Loudnalyzer.app"; do
             codesign --force --deep --sign - "$b"
             codesign --verify --verbose "$b"
           done
@@ -180,6 +180,7 @@ jobs:
           mkdir -p dist "$s"
           ditto "$a/VST3/Loudnalyzer.vst3" "$s/Loudnalyzer.vst3"
           ditto "$a/AU/Loudnalyzer.component" "$s/Loudnalyzer.component"
+          ditto "$a/Standalone/Loudnalyzer.app" "$s/Loudnalyzer.app"
           ditto -c -k --keepParent "$s" "dist/Loudnalyzer-$VERSION-macos-vst3-au.zip"
           ditto -c -k --keepParent "$a/AAX/Loudnalyzer.aaxplugin" "dist/Loudnalyzer-$VERSION-macos-aax-experimental.zip"
 
@@ -219,14 +220,15 @@ jobs:
           **Windows**
           - **Installer**: \`Loudnalyzer-$VERSION-windows-setup.exe\`. Not code signed, so SmartScreen warns first (More info, Run anyway).
           - **Without the installer**: \`Loudnalyzer-$VERSION-windows-64bit.zip\`. Copy \`Loudnalyzer.vst3\` into \`C:\Program Files\Common Files\VST3\`.
-          - **VST2**: every ZIP and the installer also have one, for DAWs without VST3. Install only one of the two: a project saved with one does not open with the other. No DAW has been tried with it yet.
+          - **VST2**: every ZIP and the installer also have one, for DAWs without VST3. Install only one of the two: a project saved with one does not open with the other. Tried in Ableton Live only.
+          - **Without a DAW**: \`Loudnalyzer.exe\`, in every ZIP and in the installer as Standalone. It opens the WAV, AIFF or FLAC files of an album.
           - **32 bit**, only for a 32 bit DAW: \`Loudnalyzer-$VERSION-windows-32bit.zip\`. The README.txt inside says where the files go.
           - **Windows 7 and 8**: \`Loudnalyzer-$VERSION-windows7-64bit.zip\` or \`-32bit\`, whichever your DAW is. Same plugin, built with an older JUCE, not tried on a real Windows 7 yet.
           - **The DAW does not find it?** Run \`loudnalyzer-diagnose.cmd\` (also inside the ZIPs) and send the report it puts on your desktop. It changes and sends nothing.
 
           **macOS** 10.13 or later, Apple Silicon and Intel. It passes all automatic checks and Apple's Audio Unit check on GitHub, but nobody has tried it in a DAW yet.
-          - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`, with VST3 and Audio Unit. Not notarized by Apple, so macOS blocks it first: open it once, then System Settings > Privacy & Security > Open Anyway.
-          - **VST3 and Audio Unit** without an installer: \`Loudnalyzer-$VERSION-macos-vst3-au.zip\`.
+          - **Installer**: \`Loudnalyzer-$VERSION-macos.pkg\`, with VST3, Audio Unit and the app that works without a DAW. Not notarized by Apple, so macOS blocks it first: open it once, then System Settings > Privacy & Security > Open Anyway.
+          - **The same** without an installer: \`Loudnalyzer-$VERSION-macos-vst3-au.zip\`.
 
           **AAX (experimental)**: never tested in Pro Tools and not PACE-signed, so it loads only in Pro Tools Developer.
 

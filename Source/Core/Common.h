@@ -54,6 +54,8 @@ namespace norm
         float silenceLufs = -60.0f;
         float minGapSeconds = 1.0f;
 
+        bool fromFiles = false;         // no DAW: only the texts differ
+
         // The Advanced panel. Names and ranges: Source/Advanced.h
         float bandToleranceDb = 1.0f;     // a band stands out when it is this much over the album
         float bandSharePercent = 50.0f;   // how much of that is taken back

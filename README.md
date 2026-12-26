@@ -6,7 +6,7 @@
 
 **Gentle mastering for whole albums.** Loudnalyzer brings your songs to a comparable loudness, keeps
 peaks under the ceiling and tidies the sound lightly, while leaving the dynamics of each song as intact
-as possible. VST3, AU and AAX.
+as possible. VST3, VST2 on Windows, AU and AAX, and an app that needs no DAW.
 
 Put it last on the master channel and play the album once. It finds the tracks, measures them and gives
 each one **one fixed gain**, changed only in the silence between tracks. Compression is gentle and capped,
@@ -15,7 +15,7 @@ and you can compare original and corrected at the same volume.
 It is not a full mastering suite: there is no EQ to turn by hand, and it does not take part in the loudness war. Start
 from mixes you already like.
 
-Status: 0.2.1. In a DAW it was only tried on Windows: the macOS version passes the automatic checks, no more. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
+Status: 0.3.0. In a DAW it was only tried on Windows: the macOS version passes the automatic checks, no more. Tried in Ableton Live: measuring by playing and by export, recording, and comparing
 original and corrected. The rest is only tested without a DAW.
 
 ## Using it
@@ -68,6 +68,21 @@ You can also drop a finished export on the window (WAV, AIFF or FLAC) to have it
 
 Names, texts and formats work the same here. The sound is copied sample for sample into a new folder next to the export,
 at the same rate and bit depth. Nothing is overwritten. The panel shows the loudness and true peak of every song.
+
+### Without a DAW
+
+`Loudnalyzer.exe` (`Loudnalyzer.app` on macOS) is the same window as an app. It works on finished files (WAV, AIFF or FLAC) and
+does not listen to anything else. **Open files**, or drop them or their folder on the window:
+
+- **One file per song**: each file is a track, whatever silence is in it. Order and names come from the tags. Without tags, the number
+  in the file name gives the order, like `01 - Title.wav`, and the folder gives artist, album and year, like `Artist - Album (Year)`.
+- **One file with the whole album**: markers in a WAV, or a `.cue` sheet with the same name next to it, say where the songs start.
+  Without them the songs are found by silence, as in a DAW.
+
+It reads and measures the album at once. Compare original and corrected, change what you like, then **Export songs** writes the
+corrected files into a new folder. A song that came as a file keeps its exact length. Your own files are never changed. When
+the files have different sample rates, all are brought to the highest one. **Output** chooses the sound card. An album is not
+saved as a project: open the files again. Your options are remembered.
 
 **Copy all** puts everything on the clipboard: the table, all recommendations of every track, and what the AI engineer says
 about the whole album. It pastes into a spreadsheet.
@@ -159,7 +174,7 @@ which frequencies cancel in mono and when, balance, tracks that are already dens
 A difference of 8 dB or more is usually style, so there it asks once for the whole album instead of telling you to change it.
 
 The list has three parts. **To fix**: do this in the mix. **To check by ear**: a question, leave it if you like what you hear.
-**What the plugin does**: nothing to do for you.
+**What Loudnalyzer does**: nothing to do for you.
 
 Measured an album that Loudnalyzer already exported? When its tracks are at the target, or under it with their peaks at the ceiling, the
 window says that the **album looks finished**. Do not correct it again: that processes the sound twice. To change something, go back to the mix.

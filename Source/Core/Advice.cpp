@@ -71,15 +71,16 @@ namespace norm
                 a.why = "Only " + juce::String(places.size() == 1 ? "this place stops" : "these places stop")
                       + " the track, " + oneDecimal(shortBy) + " dB short of the target. "
                       + (passages ? "Between two times there are several peaks: turn down each one over " + oneDecimal(allowed) + " dBTP, not only the highest. " : "")
-                      + (p.peakDb > 0.0f ? "Peak control handles the rest" : "The rest fits under the ceiling") + ". On the DAW timeline: "
-                      + onTimeline.joinIntoString(", ") + ".";
+                      + (p.peakDb > 0.0f ? "Peak control handles the rest" : "The rest fits under the ceiling")
+                      + (p.stats.exact ? juce::String(".") : (s.fromFiles ? ". In the file: " : ". On the DAW timeline: ") + onTimeline.joinIntoString(", ") + ".");
             }
             else
             {
                 a.action = "Control the loudest hits in the mix by about " + oneDecimal(worst)
                          + " dB (transient shaper or limiter on that instrument), or accept a lower level";
                 a.why = "Peaks go over in " + juce::String(secondsOver) + " different seconds, the highest " + formatTime(places.front().highest.time - p.stats.start)
-                      + " into the track (" + formatTime(places.front().highest.time) + " on the DAW timeline). The track ends " + oneDecimal(shortBy) + " dB short of the target.";
+                      + " into the track"
+                      + (p.stats.exact ? juce::String() : " (" + formatTime(places.front().highest.time) + (s.fromFiles ? " in the file)" : " on the DAW timeline)")) + ". The track ends " + oneDecimal(shortBy) + " dB short of the target.";
             }
             p.advice.push_back(a);
         }
@@ -317,7 +318,7 @@ namespace norm
 
     const char* kindName(Kind kind)
     {
-        return kind == Kind::fix ? "To fix" : kind == Kind::check ? "To check by ear" : kind == Kind::does ? "What the plugin does" : "";
+        return kind == Kind::fix ? "To fix" : kind == Kind::check ? "To check by ear" : kind == Kind::does ? "What Loudnalyzer does" : "";
     }
 
     const char* bandName(int band)
@@ -364,7 +365,7 @@ namespace norm
         auto onTimeline = false;
         for (size_t i = 0; i < letters.size();)
         {
-            onTimeline = onTimeline || says(i, "On the DAW timeline:");
+            onTimeline = onTimeline || says(i, "On the DAW timeline:") || says(i, "In the file:");
             const auto first = i;
             auto from = 0.0;
             if ((i > 0 && (isDigit(i - 1) || at(i - 1) == ':' || at(i - 1) == '.')) || ! read(i, from))
@@ -385,7 +386,7 @@ namespace norm
                     break;
                 }
             const auto inSong = [&](double t) { return t >= songStart - 1.0 && t <= songEnd; };
-            const auto absolute = onTimeline || says(i, " on the DAW timeline") || ! inSong(songStart + from);
+            const auto absolute = onTimeline || says(i, " on the DAW timeline") || says(i, " in the file)") || ! inSong(songStart + from);
             const auto offset = absolute ? 0.0 : songStart;
             if (inSong(offset + from))
                 links.push_back({ (int) first, (int) i, offset + from, juce::jmin(offset + to, songEnd) });
@@ -460,7 +461,7 @@ namespace norm
                 continue;   // the rest is about a correction that should not happen
             juce::StringArray tone;
             for (size_t b = 0; b < numBands; ++b)
-                if (p.toneDb[b] != 0.0f)
+                if (std::abs(p.toneDb[b]) >= 0.05f)   // less reads as 0.0 dB
                     tone.add(juce::String(bandName((int) b)) + (p.toneDb[b] > 0.0f ? " +" : " ") + oneDecimal(p.toneDb[b]) + " dB");
             if (! tone.isEmpty())
                 p.advice.push_back({ Priority::low, Kind::does, {}, "Compare A and B: Tone match changes " + tone.joinIntoString(", "),

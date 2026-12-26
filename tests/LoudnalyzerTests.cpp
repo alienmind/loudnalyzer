@@ -1,7 +1,7 @@
 // LoudnalyzerTests: runs the real plugin (processor and editor) with a fake host.
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
-//        LoudnalyzerTests <section>            one of: meters clock album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files advanced advice ai
+//        LoudnalyzerTests <section>            one of: meters clock album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files load advanced advice ai
 //        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | songs | place | split | advanced | ai | empty | small] draws the editor with a made-up album
 //        LoudnalyzerTests --report <out.pdf>   the PDF report of a made-up album
 //        LoudnalyzerTests --video <album.wav> <folder>   what the promo video shows and plays, see doc/VIDEO.md
@@ -15,6 +15,7 @@
 
 #include <cstdlib>
 #include <functional>
+#include <juce_audio_utils/juce_audio_utils.h>
 #include <iostream>
 #include <new>
 
@@ -1029,7 +1030,7 @@ namespace
                 std::cout << "    exported: " << t.stats.lufs << " LUFS, " << t.stats.truePeakDb << " dBTP" << std::endl;
             check(second->getView()->album.finished, "its export is");
             const auto text = second->getReport();
-            check(text.contains("This album looks finished") && ! text.contains("WHAT THE PLUGIN DOES"), "and the report says so");
+            check(text.contains("This album looks finished") && ! text.contains("WHAT LOUDNALYZER DOES"), "and the report says so");
         }
 
         auto q = makePlugin(rate);
@@ -2132,6 +2133,231 @@ namespace
         return makePdfReport(view, p->readSettings(), { "AlienMind", juce::String(juce::CharPointer_UTF8("Caf\xc3\xa9 (live)")), "2026-12-25", { "Night Drive", "Neon Rain" } });
     }
 
+    bool waitForFiles(LoudnalyzerProcessor& p)
+    {
+        for (int i = 0; i < 6000 && p.isLoading(); ++i)
+            juce::Thread::sleep(10);
+        return ! p.isLoading();
+    }
+
+    std::unique_ptr<LoudnalyzerProcessor> makeApp(double rate)
+    {
+        auto p = makePlugin(rate);
+        p->useFiles();
+        return p;
+    }
+
+    void testNames()
+    {
+        std::cout << "Names of files" << std::endl;
+        const auto read = [](const juce::StringArray& names)
+        {
+            juce::StringArray all;
+            for (const auto& s : readSongNames(names))
+                all.add(juce::String(s.number) + "|" + s.title + "|" + s.artist + "|" + s.album + "|" + s.year);
+            return all.joinIntoString("  ");
+        };
+        const auto is = [&](const juce::StringArray& names, const juce::String& expected)
+        {
+            const auto found = read(names);
+            check(found == expected, names[0] + ": " + found + (found == expected ? juce::String() : ", expected " + expected));
+        };
+        is({ "01 - One", "02 - Two" }, "1|One|||  2|Two|||");
+        is({ "1. One", "10. Ten" }, "1|One|||  10|Ten|||");
+        is({ "01_one_thing", "02_two" }, "1|one thing|||  2|two|||");
+        is({ "Track 01", "Track 02" }, "1||||  2||||");
+        is({ "Band - Album (2024) - 01 - One", "Band - Album (2024) - 02 - Two" }, "1|One|Band|Album|2024  2|Two|Band|Album|2024");
+        is({ "Band - 01 - One - Live", "Band - 02 - Two" }, "1|One - Live|Band||  2|Two|Band||");
+        is({ "01 - A - One", "02 - B - Two" }, "1|A - One|||  2|B - Two|||");
+        is({ "Band - One", "Band - Two" }, "0|One|Band||  0|Two|Band||");
+        is({ "One", "99 Problems" }, "0|One|||  0|99 Problems|||");
+        is({ "1-01 One", "1-02 Two", "2-01 Three" }, "1001|One|||  1002|Two|||  2001|Three|||");
+
+        const auto sheet = readCueSheet("REM DATE 2024\nPERFORMER \"Band\"\nTITLE \"Album\"\nFILE \"a.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"One\"\n    INDEX 01 00:00:00\n"
+                                        "  TRACK 02 AUDIO\n    TITLE \"Two\"\n    INDEX 00 03:00:00\n    INDEX 01 03:02:15\n");
+        check(sheet.artist == "Band" && sheet.album == "Album" && sheet.year == "2024" && sheet.tracks.size() == 2 && sheet.tracks[1].title == "Two", "cue sheet: names");
+        checkNear(sheet.tracks.size() == 2 ? sheet.tracks[1].start : 0.0, 182.2, 0.001, "and times, with frames of 1/75 s");
+    }
+
+    /** A sound card that only plays, as the app opens it. */
+    struct FakeCard : juce::AudioIODevice
+    {
+        FakeCard() : juce::AudioIODevice("Fake", "Fake") {}
+        juce::StringArray getOutputChannelNames() override { return { "Left", "Right" }; }
+        juce::StringArray getInputChannelNames() override { return {}; }
+        juce::Array<double> getAvailableSampleRates() override { return { 48000.0 }; }
+        juce::Array<int> getAvailableBufferSizes() override { return { 480 }; }
+        int getDefaultBufferSize() override { return 480; }
+        juce::String open(const juce::BigInteger&, const juce::BigInteger&, double, int) override { return {}; }
+        void close() override {}
+        bool isOpen() override { return true; }
+        void start(juce::AudioIODeviceCallback*) override {}
+        void stop() override {}
+        bool isPlaying() override { return true; }
+        juce::String getLastError() override { return {}; }
+        int getCurrentBufferSizeSamples() override { return 480; }
+        double getCurrentSampleRate() override { return 48000.0; }
+        int getCurrentBitDepth() override { return 32; }
+        juce::BigInteger getActiveOutputChannels() const override { return 3; }
+        juce::BigInteger getActiveInputChannels() const override { return 0; }
+        int getOutputLatencyInSamples() override { return 0; }
+        int getInputLatencyInSamples() override { return 0; }
+    };
+
+    void testLoad()
+    {
+        testNames();
+        std::cout << "An album from files" << std::endl;
+        const auto root = juce::File::createTempFile("load");
+        const auto folder = root.getChildFile("Some Band - Night Album (2024)");
+        folder.createDirectory();
+        constexpr double rate = 44100.0;
+
+        // Quiet in the middle for 6 seconds, short, and in mono at another rate: all of that is one song per file.
+        Audio first(2, (int) (20.0 * rate) + 1234);
+        first.clear();
+        addTrack(first, rate, 0.0, 7.0, 0.3f, 0.0f, 1);
+        addTrack(first, rate, 13.0, 7.0, 0.3f, 0.0f, 2);
+        Audio second(2, (int) (2.05 * rate));
+        second.clear();
+        addTrack(second, rate, 0.0, 2.0, 0.6f, 0.0f, 3);
+        const auto third = sine(48000.0, 9.55, 997.0, dbToGain(-20.0f), 1);
+        writeWav(folder.getChildFile("01 - First.wav"), first, rate, 24);
+        writeWav(folder.getChildFile("02 - Second.wav"), second, rate, 16);
+        writeWav(folder.getChildFile("10 - Third.wav"), third, 48000.0, 24);
+        const auto untouched = folder.getChildFile("01 - First.wav").loadFileAsString().hashCode64();
+
+        auto p = makeApp(48000.0);
+        p->loadFiles({ folder.getFullPathName() });
+        check(waitForFiles(*p) && p->getLoadError().isEmpty(), "read " + p->getLoadError());
+        auto v = p->getView();
+        check(v->exact && v->album.tracks.size() == 3, "one track per file: " + juce::String((int) v->album.tracks.size()));
+        if (v->album.tracks.size() != 3)
+            return;
+        check(p->getTitles() == juce::StringArray { "First", "Second", "Third" }, "titles in the order of the numbers: " + p->getTitles().joinIntoString(", "));
+        check(p->getAlbumText("fileArtist") == "Some Band" && p->getAlbumText("fileAlbum") == "Night Album" && p->getAlbumText("fileYear") == "2024", "artist, album and year from the folder");
+        const double lengths[] = { first.getNumSamples() / rate, second.getNumSamples() / rate, 9.55 };
+        for (size_t i = 0; i < 3; ++i)
+            checkNear(v->album.tracks[i].stats.end - v->album.tracks[i].stats.start, lengths[i], 0.0001, "track " + juce::String((int) i + 1) + " is as long as its file");
+        checkNear(v->album.tracks[2].stats.lufs, -20.0, 0.1, "a mono file plays on both sides, LUFS");
+        checkNear(v->album.tracks[0].stats.truePeakDb, [&] { TruePeak t; float most = 0; for (int i = 0; i < first.getNumSamples(); ++i) most = juce::jmax(most, t.process(first.getSample(0, i))); TruePeak u;
+                                                             for (int i = 0; i < first.getNumSamples(); ++i) most = juce::jmax(most, u.process(first.getSample(1, i))); return gainToDb(most); }(), 0.3, "true peak, after resampling");
+        set(*p, LoudnalyzerProcessor::silenceId, -30.0f);
+        set(*p, LoudnalyzerProcessor::gapId, 0.2f);
+        p->update(true);
+        check(p->getView()->album.tracks.size() == 3, "what counts as silence changes nothing");
+        check(waitForLevels(*p), "exact levels are measured");
+        check(! p->getReport().contains("DAW"), "no word about a DAW");
+
+        p->playFrom(v->album.tracks[2].stats.start + 1.0);
+        check(firstSound(listen(*p, 48000)) >= 0, "it plays");
+        p->player.stop();
+        {
+            FakeCard card;
+            juce::AudioProcessorPlayer player;
+            player.setProcessor(p.get());
+            player.audioDeviceAboutToStart(&card);
+            p->playFrom(v->album.tracks[2].stats.start + 1.0);
+            Audio out(2, 480);
+            auto loudest = std::array<float, 2> {};
+            for (int i = 0; i < 100; ++i)
+            {
+                player.audioDeviceIOCallbackWithContext(nullptr, 0, out.getArrayOfWritePointers(), 2, 480, {});
+                for (int ch = 0; ch < 2; ++ch)
+                    loudest[(size_t) ch] = juce::jmax(loudest[(size_t) ch], out.getMagnitude(ch, 0, 480));
+                juce::Thread::sleep(5);
+            }
+            check(loudest[0] > 0.01f && loudest[1] > 0.01f, "also through a sound card without an input");
+            p->player.stop();
+            player.audioDeviceStopped();
+            player.setProcessor(nullptr);
+        }
+
+        v = p->getView();
+        const auto r = exportRecorded(p->player, v->album, v->loudness, p->readSettings(), FileOptions(), root, [](float) { return true; });
+        check(r.error.isEmpty() && r.songs.size() == 3 && r.missing.empty(), "export: 3 songs " + r.error);
+        for (size_t i = 0; i < r.songs.size(); ++i)
+        {
+            juce::WavAudioFormat format;
+            const std::unique_ptr<juce::AudioFormatReader> reader(format.createReaderFor(new juce::FileInputStream(r.songs[i].file), true));
+            check(reader != nullptr && std::abs((double) reader->lengthInSamples - lengths[i] * 48000.0) <= 1.0, "song " + juce::String((int) i + 1) + " keeps its length");
+            check(r.songs[i].truePeakDb <= -0.9f, "and stays under the ceiling: " + juce::String(r.songs[i].truePeakDb, 2));
+            checkNear(r.songs[i].lufs, v->album.tracks[i].expectedLufs, 0.2, "LUFS as expected");
+        }
+        check(folder.getChildFile("01 - First.wav").loadFileAsString().hashCode64() == untouched, "the files are not changed");
+
+        // Something wrong: the album that is open stays when nothing was read yet.
+        const auto text = root.getChildFile("text.wav");
+        text.replaceWithText("not sound");
+        p->loadFiles({ text.getFullPathName() });
+        check(! p->isLoading() && p->getLoadError().contains("text.wav") && p->getView()->album.tracks.size() == 3, "not a sound file: " + p->getLoadError());
+        Audio nothing(2, 44100 * 5);
+        nothing.clear();
+        writeWav(folder.getChildFile("11 - Nothing.wav"), nothing, rate, 24);
+        p->loadFiles({ folder.getFullPathName() });
+        check(waitForFiles(*p) && p->getLoadError().contains("11 - Nothing.wav") && p->getView()->album.tracks.empty(), "a silent file: " + p->getLoadError());
+        folder.getChildFile("11 - Nothing.wav").deleteFile();
+
+        // Again while it still reads, and closed while it reads.
+        p->loadFiles({ folder.getFullPathName() });
+        p->loadFiles({ folder.getChildFile("01 - First.wav").getFullPathName(), folder.getChildFile("02 - Second.wav").getFullPathName() });
+        check(waitForFiles(*p) && p->getView()->album.tracks.size() == 2 && p->player.hasAll(0.0, 20.0), "opened again while it was reading");
+        p->loadFiles({ folder.getFullPathName() });
+        p->clearAlbum();
+        juce::Thread::sleep(300);
+        p->update(true);
+        check(! p->isLoading() && p->getView()->album.tracks.empty() && p->getLoadError().isEmpty(), "closed while it was reading");
+
+        // One file with everything.
+        const auto whole = root.getChildFile("Band - Whole.wav");
+        writeWav(whole, makeAlbum(rate), rate, 24);
+        p = makeApp(rate);
+        p->loadFiles({ whole.getFullPathName() });
+        check(waitForFiles(*p), "one file");
+        v = p->getView();
+        check(! v->exact && v->album.tracks.size() == 3, "without markers its songs are found by silence: " + juce::String((int) v->album.tracks.size()));
+        check(p->getAlbumText("fileArtist") == "Band" && p->getAlbumText("fileAlbum") == "Whole", "named by the file");
+        check(! p->getReport().contains("DAW"), "no word about a DAW");
+        whole.withFileExtension("cue").replaceWithText("TITLE \"From the sheet\"\nFILE \"Band - Whole.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"A\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"B\"\nINDEX 01 00:22:00\n");
+        p->loadFiles({ whole.getFullPathName() });
+        waitForFiles(*p);
+        v = p->getView();
+        check(v->exact && v->album.tracks.size() == 2 && p->getTitles() == juce::StringArray { "A", "B" } && p->getAlbumText("fileAlbum") == "From the sheet", "a cue sheet tells the songs");
+        checkNear(v->album.tracks.back().stats.end - v->album.tracks.back().stats.start, 48.0, 0.001, "to the end of the file");
+        whole.withFileExtension("cue").deleteFile();
+
+        const auto marked = root.getChildFile("Marked.wav");
+        {
+            juce::StringPairArray cues;
+            cues.set("NumCuePoints", "2");
+            for (const auto& [i, at] : { std::pair(0, 0), std::pair(1, (int) (45.0 * rate)) })
+            {
+                const auto cue = "Cue" + juce::String(i);
+                cues.set(cue + "Identifier", juce::String(i + 1));
+                cues.set(cue + "Order", juce::String(at));
+                cues.set(cue + "ChunkID", "1635017060");
+                cues.set(cue + "ChunkStart", "0");
+                cues.set(cue + "BlockStart", "0");
+                cues.set(cue + "Offset", juce::String(at));
+            }
+            juce::WavAudioFormat format;
+            const std::unique_ptr<juce::AudioFormatWriter> writer(format.createWriterFor(marked.createOutputStream().release(), rate, 2, 24, cues, 0));
+            const auto a = makeAlbum(rate);
+            writer->writeFromAudioSampleBuffer(a, 0, a.getNumSamples());
+        }
+        p->loadFiles({ marked.getFullPathName() });
+        waitForFiles(*p);
+        v = p->getView();
+        check(v->exact && v->album.tracks.size() == 2, "markers in the file tell the songs: " + juce::String((int) v->album.tracks.size()));
+
+        {
+            LoudnalyzerEditor editor(*p);
+            editor.refresh();
+            check(editor.isInterestedInFileDrag({ folder.getFullPathName() }), "a folder can be dropped on the window");
+        }
+        root.deleteRecursively();
+    }
+
     void testReport()
     {
         std::cout << "Song titles and the PDF report" << std::endl;
@@ -2712,6 +2938,27 @@ int main(int argc, char* argv[])
     if (argc >= 4 && juce::String(argv[1]) == "--video")
         return video(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile(argv[3]));
 
+    // --open <picture> <files or folders>: the app with an album
+    if (argc >= 4 && juce::String(argv[1]) == "--open")
+    {
+        auto p = makeApp(44100.0);
+        juce::StringArray paths;
+        for (int i = 3; i < argc; ++i)
+            paths.add(juce::File::getCurrentWorkingDirectory().getChildFile(argv[i]).getFullPathName());
+        if (paths[0] != juce::File::getCurrentWorkingDirectory().getChildFile("nothing").getFullPathName())
+            p->loadFiles(paths);
+        waitForFiles(*p);
+        if (! p->getView()->album.tracks.empty())
+            waitForLevels(*p);
+        std::cout << p->getReport() << p->getLoadError() << std::endl;
+        LoudnalyzerEditor editor(*p);
+        editor.refresh();
+        const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+        file.deleteFile();
+        juce::FileOutputStream out(file);
+        return juce::PNGImageFormat().writeImageToStream(editor.createComponentSnapshot(editor.getLocalBounds(), true, 1.0f), out) ? 0 : 1;
+    }
+
     const std::pair<const char*, std::function<void()>> sections[] = {
         { "meters", testMeters },
         { "clock", testClock },
@@ -2731,6 +2978,7 @@ int main(int argc, char* argv[])
         { "repair", testRepair },
         { "report", testReport },
         { "files", testFiles },
+        { "load", testLoad },
         { "advanced", testAdvanced },
         { "advice", testAdvice },
         { "ai", testEngineer },
