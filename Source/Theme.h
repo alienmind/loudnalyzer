@@ -3,12 +3,13 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 /** The look of the whole plugin, after doc/design/design.md. Cyan is the sound, amber is what
-    Loudnalyzer changes or wants changed, and red only ever means too loud. */
+    Loudnalyzer changes or wants changed, and red means too loud. Two buttons at the top stand out:
+    green writes the result, red throws the measurement away. */
 namespace ui
 {
     const juce::Colour background { 0xff0b0e14 }, panel { 0xff12161f }, raised { 0xff1c2230 }, well { 0xff0b0e14 };
     const juce::Colour lineColour { 0xff232a38 }, text { 0xffe6eaf2 }, dim { 0xff8a94a8 }, faint { 0xff566075 };
-    const juce::Colour cyan { 0xff5fd4e6 }, amber { 0xffffb454 }, red { 0xffe5484d };
+    const juce::Colour cyan { 0xff5fd4e6 }, amber { 0xffffb454 }, red { 0xffe5484d }, green { 0xff46c07a };
 
     constexpr float corner = 8.0f;
 

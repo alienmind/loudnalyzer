@@ -100,7 +100,7 @@ embed them in a plugin.
 
 `Source/Theme.h` is the only place with colours, fonts and controls.
 
-- Cyan is the sound, amber is what Loudnalyzer changes or wants changed, red only means too loud.
+- Cyan is the sound, amber is what Loudnalyzer changes or wants changed, red means too loud. Only two buttons at the top stand out: green writes the result, red throws the measurement away.
 - The album view uses the bars and the shared target line of the logo, the selected song its brackets.
 - `fonts/` holds Inter in three weights: Latin characters only, digits of equal width, under the
   SIL Open Font License (`fonts/OFL.txt`). Rubik is only in the wordmark, as paths. DM Sans is not used.

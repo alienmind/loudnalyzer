@@ -840,6 +840,10 @@ LoudnalyzerEditor::LoudnalyzerEditor(LoudnalyzerProcessor& p) : AudioProcessorEd
     advancedButton.setTooltip("Ratios, times and limits of Multiband, Glue, Peak control, Upward compression, the gains and the split files.");
     advancedButton.onClick = [this] { advanced.open(); };
     splitButton.onClick = [this] { splitPanel.open(); };
+    splitButton.setColour(juce::TextButton::buttonColourId, green);
+    splitButton.setColour(juce::TextButton::textColourOffId, background);
+    clearButton.setColour(juce::TextButton::buttonColourId, red);
+    clearButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
 
     profileBox.setTextWhenNothingSelected("Profile: Custom");
     for (const auto isService : { true, false })
@@ -1008,9 +1012,7 @@ void LoudnalyzerEditor::useFiles()
     measureButton.onClick = [this] { chooseFiles(); };
     applyButton.setTooltip("Each track gets its gain. Listen to it here, change what you like, and export the songs.");
     applyButton.onClick = [] {};
-    splitButton.setButtonText("Export songs");
     splitButton.setTooltip("Writes one corrected file per track, into a new folder.");
-    clearButton.setButtonText("Close album");
     clearButton.setTooltip("Forgets this album: the measurement, the trims and the names. Your files and your options stay as they are.");
     for (const auto column : { start, result, resultPeak })
         table.getHeader().setColumnVisible(column, false);
@@ -1467,14 +1469,20 @@ void LoudnalyzerEditor::resized()
     auto top = area.removeFromTop(44);
     logoArea = top.removeFromLeft(176);
     top.removeFromLeft(18);
-    profileBox.setBounds(top.removeFromRight(juce::jlimit(200, 300, top.getWidth() - 550 - 16)).reduced(0, 6));
+    const auto narrow = top.getWidth() < 924;
+    profileBox.setBounds(top.removeFromRight(juce::jlimit(200, 300, top.getWidth() - (narrow ? 558 : 708) - 16)).reduced(0, 6));
     top.removeFromRight(16);
-    stepArea = top.removeFromLeft(370).withSizeKeepingCentre(370, 40);
+    stepArea = top.removeFromLeft(narrow ? 350 : 370);
+    stepArea = stepArea.withSizeKeepingCentre(stepArea.getWidth(), 40);
     auto steps = stepArea;
     measureButton.setBounds(steps.removeFromLeft(160));
     applyButton.setBounds(steps);
     top.removeFromLeft(10);
-    splitButton.setBounds(top.removeFromLeft(170).withSizeKeepingCentre(170, 32));
+    splitButton.setButtonText(files ? (narrow ? "Export" : "Export songs") : narrow ? "Export tracks" : "Export as split tracks");
+    clearButton.setButtonText(files ? (narrow ? "Close" : "Close album") : narrow ? "Reset" : "Reset measurement");
+    splitButton.setBounds(top.removeFromLeft(narrow ? 120 : 170).reduced(0, 6));
+    top.removeFromLeft(8);
+    clearButton.setBounds(top.removeFromLeft(narrow ? 70 : 150).reduced(0, 6));
     modeArea = area.removeFromTop(24).withTrimmedLeft(stepArea.getX() - area.getX() + 6);
     area.removeFromTop(6);
 
@@ -1528,8 +1536,6 @@ void LoudnalyzerEditor::resized()
 
     tableCard = area;
     auto header = area.removeFromTop(36).reduced(12, 6);
-    clearButton.setBounds(header.removeFromRight(142));
-    header.removeFromRight(6);
     copyButton.setBounds(header.removeFromRight(80));
     header.removeFromRight(6);
     pdfButton.setBounds(header.removeFromRight(94));
