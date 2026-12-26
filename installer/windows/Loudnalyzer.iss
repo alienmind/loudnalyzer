@@ -60,6 +60,10 @@ OutputBaseFilename=Loudnalyzer-{#AppVersion}-windows-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Made from doc/design. The second size is for scaled screens.
+WizardSmallImageFile=logo-small-58.bmp,logo-small-116.bmp
+WizardImageFile=logo-side-164.bmp,logo-side-328.bmp
+SetupIconFile=setup.ico
 UninstallDisplayName=Loudnalyzer {#AppVersion}
 ; Not code signed yet: SmartScreen shows "Windows protected your PC" on first run.
 
@@ -70,12 +74,12 @@ SelectDirLabel3=Setup keeps its uninstaller here. Plugin folders are chosen on a
 Name: "custom"; Description: "Custom"; Flags: iscustom
 
 [Components]
-Name: "vst3"; Description: "VST3 plugin"; Types: custom
+Name: "vst3"; Description: "VST3"; Types: custom
 #ifdef HaveVst2
-Name: "vst2"; Description: "VST2 plugin, only for DAWs without VST3 (projects do not move between VST2 and VST3)"
+Name: "vst2"; Description: "VST2"
 #endif
 #ifdef HaveAax
-Name: "aax"; Description: "AAX plugin (EXPERIMENTAL: never tested in Pro Tools, unsigned, loads only in Pro Tools Developer)"; Check: IsAdminInstallMode
+Name: "aax"; Description: "AAX (experimental)"; Check: IsAdminInstallMode
 #endif
 
 [Files]
@@ -121,7 +125,7 @@ begin
   PluginDirPage.Add('VST3 folder:');
   PluginDirPage.Values[0] := GetPreviousData('Vst3Dir', DefaultVst3Dir());
 #ifdef HaveVst2
-  Vst2Row := PluginDirPage.Add('VST2 folder, the one your DAW scans:');
+  Vst2Row := PluginDirPage.Add('VST2 folder:');
   PluginDirPage.Values[Vst2Row] := GetPreviousData('Vst2Dir', DefaultVst2Dir());
 #endif
 #ifdef HaveAax
