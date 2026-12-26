@@ -73,6 +73,9 @@ int main(int argc, char* argv[])
     call(effSetBlockSize, 0, block);
     call(effMainsChanged, 0, 1);
 
+    void* fresh = nullptr;
+    const auto freshSize = call(effGetChunk, 0, 0, &fresh);
+
     // A new Loudnalyzer listens: the same sound, only later.
     constexpr int blocks = 200;
     std::vector<float> in[2], out[2];
@@ -91,7 +94,7 @@ int main(int argc, char* argv[])
     now.flags = kVstTransportPlaying | kVstTempoValid;
     for (int b = 0; b < blocks; ++b)
     {
-        now.samplePos = b * block;
+        now.samplePos = b / 4 * 4 * block;   // One position for some blocks: not every DAW tells it for each.
         float* ins[] = { in[0].data() + b * block, in[1].data() + b * block };
         float* outs[] = { out[0].data() + b * block, out[1].data() + b * block };
         fx->processReplacing(fx, ins, outs, block);
@@ -103,10 +106,21 @@ int main(int argc, char* argv[])
         same = std::memcmp(in[c].data(), out[c].data() + late, sizeof(float) * (size_t) (blocks * block - late)) == 0;
     check(same, "Listen gives the same sound bit for bit, later by the latency it reports");
 
-    messages(1000);   // Until all of it is measured, or the next two states differ.
+    // Until all of it is measured, or the next two states differ.
     void* state = nullptr;
-    const auto size = call(effGetChunk, 0, 0, &state);
+    VstIntPtr size = 0;
+    std::vector<char> last;
+    for (int tries = 0; tries < 20; ++tries)
+    {
+        messages(500);
+        size = call(effGetChunk, 0, 0, &state);
+        std::vector<char> current((const char*) state, (const char*) state + size);
+        if (current == last)
+            break;
+        last.swap(current);
+    }
     check(size > 0 && state != nullptr, "It saves its state");
+    check(size > freshSize + 100, "What it played was measured");
     if (size > 0 && state != nullptr)
     {
         std::vector<char> copy((const char*) state, (const char*) state + size);

@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
 #include "Ai/Engineer.h"
+#include "Core/SongClock.h"
 #include "Core/Album.h"
 #include "Core/Analyser.h"
 #include "Core/Chain.h"
@@ -168,6 +169,7 @@ private:
     void process(juce::AudioBuffer<float>&, bool bypassed);
 
     // Audio thread, and hand-over to and from it.
+    norm::SongClock songClock;
     norm::Analyser analyser;
     norm::Analyser playerAnalyser;   // only for the live meters: the player never changes a measurement
     void showLive(const norm::Frame&, bool ofPlayer);
