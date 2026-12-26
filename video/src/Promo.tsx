@@ -228,7 +228,7 @@ const Pointer = ({ from, click }: { from: number; click: number }) => {
 /** The time in the advice, inside what ADVICE shows, from 0 to 1. */
 const POINT = [0.335, 0.68];
 
-/** The two pages of a real report, first whole, then the part to work through. */
+/** Two pages of a real report, first whole, then the part to work through. The line at the foot of a page stays out. */
 const Report = ({ frames }: { frames: number }) => {
   const frame = useCurrentFrame();
   const v = useVertical();
@@ -237,9 +237,11 @@ const Report = ({ frames }: { frames: number }) => {
   const w = v ? 760 : 610;
   return (
     <AbsoluteFill style={{ alignItems: 'center', overflow: 'hidden' }}>
-      <div style={{ display: 'flex', gap: 46, marginTop: v ? 440 : 40, opacity: a, transformOrigin: v ? '20% 62%' : '26% 74%', transform: `translateY(${(1 - a) * 40}px) scale(${1 + near * (v ? 0.35 : 1.05)})` }}>
+      <div style={{ display: 'flex', gap: 46, marginTop: v ? 440 : 40, opacity: a, transformOrigin: v ? '20% 62%' : '104.7% 6.7%', transform: `translateY(${(1 - a) * 40}px) scale(${1 + near * (v ? 0.35 : 0.9)})` }}>
         {(v ? [0] : [0, 1]).map((i) => (
-          <Img key={i} src={shot('report', i)} style={{ width: w, borderRadius: 6, boxShadow: '0 30px 90px rgba(0,0,0,.8)' }} />
+          <div key={i} style={{ width: w, height: w * 1.34, overflow: 'hidden', borderRadius: 6, boxShadow: '0 30px 90px rgba(0,0,0,.8)' }}>
+            <Img src={shot('report', i)} style={{ width: w }} />
+          </div>
         ))}
       </div>
     </AbsoluteFill>

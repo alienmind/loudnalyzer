@@ -33,7 +33,8 @@ pnpm render:3          # tmp/promo3/out/loudnalyzer-0.3.0.mp4
 ```
 
 - `scripts/long_bed.py` makes the music long enough: it joins it to itself on the beat.
-- The two pages of `shots/report.pdf` go into `shots/report/` as `0000.jpg` and `0001.jpg`. Any PDF tool does it (pypdfium2, scale 2.4).
+- The report is a real one, of an album with twelve songs: pages 1 and 6, in `shots/report/` as `0000.jpg` and `0001.jpg`.
+  Any PDF tool makes them (pypdfium2, scale 2.4). `shots/report.pdf` is the one of the demo, with three songs.
 - All corrections are on, as in a new installation. The levels next to the comparison are the ones the window shows.
 - The pictures of the AI settings never hold a key or a model: `LoudnalyzerTests --video` empties the fields.
 - Windows 7 comes last, after the address and two silent seconds. VST2 is one of the formats, not an old one.
