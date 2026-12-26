@@ -13,8 +13,7 @@ it. Every track keeps its own dynamics.
 [Download](https://github.com/alienmind/loudnalyzer/releases/latest) |
 [Source on GitHub](https://github.com/alienmind/loudnalyzer)
 
-For Windows and macOS. In a DAW it was only tried on Windows so far: the macOS version passes the automatic checks, and nobody
-has used it in a DAW yet.
+For Windows and macOS. Tested in a DAW on Windows. The macOS version passes the automatic checks and is not tested in a DAW.
 
 <iframe src="https://www.youtube-nocookie.com/embed/b2PZzhNrTwg" title="Loudnalyzer in one minute" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
 
@@ -32,11 +31,11 @@ has used it in a DAW yet.
 - **Clearer advice**, in three parts: to fix, to check by ear, and what the plugin does by itself.
 - **It knows when an album is finished.** Measure your export again and it tells you not to correct it twice.
 - **PDF report**, with your song titles and graphs for each song.
-- **macOS files**, for the first time in a full release.
+- **macOS version**: VST3 and Audio Unit.
 
 In a new plugin every option is on, except the detailed timeline. Projects you saved before keep their own switches.
 
-[Download the latest version for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
+[Download 0.2.0 for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
 
 ## How it works
 
@@ -71,8 +70,7 @@ It is not a mastering suite. It makes small, careful corrections and leaves the 
 
 - **VST3** for Windows and macOS.
 - **Audio Unit** for macOS. It passes Apple's check, and is not notarized: macOS asks you to allow the installer.
-- **AAX: experimental.** It builds, but it has never run in Pro Tools, and it is not PACE-signed, so
-  only Pro Tools Developer can load it.
+- **AAX: experimental.** Not tested in Pro Tools and not PACE-signed: only Pro Tools Developer can load it.
 
 From the maker of [DAWCam](/dawcam/index.html), which records your webcam together with the audio of
 your set.
