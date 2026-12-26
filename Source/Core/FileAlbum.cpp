@@ -1,5 +1,6 @@
 #include "FileAlbum.h"
 #include "Common.h"
+#include "SongTags.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -274,15 +275,24 @@ namespace norm
                 return fail(file.getFileName() + " is not a WAV, AIFF or FLAC file");
             if (reader->numChannels < 1 || reader->numChannels > 2)
                 return fail(file.getFileName() + " is not mono or stereo");
+            // A WAV has an older kind of tags too, with fewer letters: only for what is missing.
             const auto& tags = reader->metadataValues;
+            auto known = readSongTags(file);
+            for (const auto& [to, key] : { std::pair(&known.title, juce::WavAudioFormat::riffInfoTitle), std::pair(&known.artist, juce::WavAudioFormat::riffInfoArtist),
+                                           std::pair(&known.album, juce::WavAudioFormat::riffInfoProductName), std::pair(&known.year, juce::WavAudioFormat::riffInfoDateCreated) })
+                if (to->isEmpty())
+                    *to = tags[key].trim();
+            for (const auto* key : { juce::WavAudioFormat::riffInfoTrackNumber, "ITRK" })
+                if (known.number == 0)
+                    known.number = tags[key].getIntValue();
             Song s;
-            s.song = { file, 0, reader->lengthInSamples, reader->sampleRate, tags[juce::WavAudioFormat::riffInfoTitle].trim() };
-            s.number = tags[juce::WavAudioFormat::riffInfoTrackNumber].getIntValue();
-            if (s.number == 0)
-                s.number = tags["ITRK"].getIntValue();
-            artists.addIfNotAlreadyThere(tags[juce::WavAudioFormat::riffInfoArtist].trim());
-            albums.addIfNotAlreadyThere(tags[juce::WavAudioFormat::riffInfoProductName].trim());
-            years.addIfNotAlreadyThere(tags[juce::WavAudioFormat::riffInfoDateCreated].trim().substring(0, 4));
+            s.song = { file, 0, reader->lengthInSamples, reader->sampleRate, known.title };
+            s.number = known.number;
+            artists.addIfNotAlreadyThere(known.artist);
+            albums.addIfNotAlreadyThere(known.album);
+            years.addIfNotAlreadyThere(known.year.substring(0, 4));
+            if (known.hasPicture && album.artwork == juce::File())
+                album.artwork = file;
             names.add(file.getFileNameWithoutExtension());
             highest = juce::jmax(highest, reader->sampleRate);
             marks = readMarks(tags);

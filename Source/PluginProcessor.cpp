@@ -566,7 +566,7 @@ void LoudnalyzerProcessor::loadFiles(const juce::StringArray& paths)
     setAlbumText("fileArtist", album.artist);
     setAlbumText("fileAlbum", album.album);
     setAlbumText("fileYear", album.year);
-    setAlbumText("fileArtwork", {});
+    setAlbumText("fileArtwork", album.artwork.getFullPathName());
     setAlbumText(titlesText, titles.joinIntoString("\n").trimEnd());
     filesFolder = album.songs.front().file.getParentDirectory();
     {

@@ -139,6 +139,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/Core/SongFiles.cpp
     Source/Core/Player.cpp
     Source/Core/FileAlbum.cpp
+    Source/Core/SongTags.cpp
     Source/Ai/Engineer.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp

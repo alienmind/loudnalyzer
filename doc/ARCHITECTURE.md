@@ -123,6 +123,7 @@ the recording changes meanwhile (`getChanges`) it stops and removes its folder.
 LAME, which CMake fetches and builds into the plugin (`third_party/lame/config.h` is our build setting for it). Tags and
 artwork: ID3 2.3 in MP3, and as a chunk at the end of WAV and AIFF; Vorbis comments and a picture block in FLAC, put in
 after JUCE has written it. The panel shows loudness and true peak of every file.
+`readSongTags` reads all of these back for the app, because JUCE does not. The artwork path is then the song that has the cover.
 Texts and artwork path are in the project state, pattern and formats in `options.json`.
 
 A file dropped on the window takes another way:

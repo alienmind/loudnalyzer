@@ -1,4 +1,5 @@
 #include "SongFiles.h"
+#include "SongTags.h"
 #include <juce_graphics/juce_graphics.h>
 #include <lame.h>
 #include <vector>
@@ -267,8 +268,12 @@ namespace norm
     Artwork loadArtwork(const juce::File& file)
     {
         Artwork a;
-        const auto image = juce::ImageFileFormat::loadFrom(file);
-        if (! image.isValid() || ! file.loadFileAsData(a.data))
+        if (file.hasFileExtension("wav;aif;aiff;flac"))
+            readSongTags(file, &a.data);
+        else
+            file.loadFileAsData(a.data);
+        const auto image = a.data.isEmpty() ? juce::Image() : juce::ImageFileFormat::loadFrom(a.data.getData(), a.data.getSize());
+        if (! image.isValid())
             return {};
         a.width = image.getWidth();
         a.height = image.getHeight();
