@@ -237,6 +237,7 @@ Settings LoudnalyzerProcessor::readSettings() const
 //==============================================================================
 void LoudnalyzerProcessor::prepareToPlay(double sampleRate, int)
 {
+    songClock.stop();
     analyser.prepare(sampleRate, getMainBusNumInputChannels());
     playerAnalyser.prepare(sampleRate, getMainBusNumInputChannels());
     chain.prepare(sampleRate, getMainBusNumInputChannels());
@@ -261,7 +262,7 @@ void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypass
 
     const auto rate = getSampleRate();
     juce::int64 position = -1;
-    bool playing = false;
+    bool playing = false, hasPosition = false;
     if (auto* host = getPlayHead())
     {
         if (const auto info = host->getPosition())
@@ -271,8 +272,13 @@ void LoudnalyzerProcessor::process(juce::AudioBuffer<float>& buffer, bool bypass
                 position = *samples;
             else if (const auto seconds = info->getTimeInSeconds())
                 position = (juce::int64) std::llround(*seconds * rate);
+            hasPosition = info->getTimeInSamples().hasValue() || info->getTimeInSeconds().hasValue();
         }
     }
+    if (playing && hasPosition)
+        position = songClock.next(position, buffer.getNumSamples(), rate);
+    else
+        songClock.stop();
     const auto seconds = position >= 0 ? (double) position / rate : -1.0;
     live.playing.store(playing, std::memory_order_relaxed);
     live.seconds.store(seconds, std::memory_order_relaxed);

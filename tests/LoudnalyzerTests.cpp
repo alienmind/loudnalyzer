@@ -1,7 +1,7 @@
 // LoudnalyzerTests: runs the real plugin (processor and editor) with a fake host.
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
-//        LoudnalyzerTests <section>            one of: meters album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files advanced advice ai
+//        LoudnalyzerTests <section>            one of: meters clock album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files advanced advice ai
 //        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | songs | place | split | advanced | ai | empty | small] draws the editor with a made-up album
 //        LoudnalyzerTests --report <out.pdf>   the PDF report of a made-up album
 //        LoudnalyzerTests --video <album.wav> <folder>   what the promo video shows and plays, see doc/VIDEO.md
@@ -259,6 +259,52 @@ namespace
         p = makePlugin(48000.0);
         play(*p, ranged);
         checkNear(p->getView()->album.tracks[0].stats.range, 10.0, 1.0, "EBU 3342 case 1, LRA");
+    }
+
+    /** Hosts that do not tell well where a block starts. */
+    void testClock()
+    {
+        std::cout << "Song clock" << std::endl;
+        constexpr double rate = 44100.0;
+        constexpr int n = 128;
+        const auto in = sine(rate, 20.0, 997.0, dbToGain(-20.0f));
+        const auto measure = [&](std::function<juce::int64(juce::int64)> told, const juce::String& what, double start)
+        {
+            auto p = makePlugin(rate);
+            FakeHost host;
+            p->setPlayHead(&host);
+            juce::MidiBuffer midi;
+            Audio part(2, n);
+            for (int at = 0; at + n <= in.getNumSamples(); at += n)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    part.copyFrom(ch, 0, in, ch, at, n);
+                host.position = told(at);
+                p->processBlock(part, midi);
+            }
+            p->setPlayHead(nullptr);
+            p->update(true);
+            const auto& tracks = p->getView()->album.tracks;
+            check(tracks.size() == 1, what + ": one track");
+            if (tracks.size() != 1)
+                return;
+            checkNear(tracks[0].stats.lufs, -20.0, 0.1, what + ": LUFS");
+            checkNear(tracks[0].stats.start, start, 0.11, what + ": start");
+            checkNear(tracks[0].stats.end - tracks[0].stats.start, 20.0, 0.21, what + ": length");
+        };
+        measure([](juce::int64 at) { return at; }, "exact position", 0.0);
+        measure([](juce::int64 at) { return at / 512 * 512; }, "one position for four blocks", 0.0);
+        measure([](juce::int64 at) { return at + (at / 128 % 2) * 40; }, "position off by 40 samples", 0.0);
+        measure([](juce::int64) { return (juce::int64) 0; }, "position that stands still", 0.0);
+        measure([](juce::int64 at) { return at + 441000; }, "start at 10 s", 10.0);
+
+        SongClock clock;
+        clock.next(1000, 512, rate);
+        check(clock.next(1512, 512, rate) == 1512, "the clock goes on");
+        check(clock.next(90000, 512, rate) == 90000, "and follows a jump forward");
+        check(clock.next(1000, 512, rate) == 1000, "and a loop back");
+        clock.stop();
+        check(clock.next(1020, 512, rate) == 1020, "and any place after a stop");
     }
 
     void testAlbum(double rate, int channels)
@@ -2668,6 +2714,7 @@ int main(int argc, char* argv[])
 
     const std::pair<const char*, std::function<void()>> sections[] = {
         { "meters", testMeters },
+        { "clock", testClock },
         { "album", [] { testAlbum(48000.0, 2); } },
         { "mono", [] { testAlbum(44100.0, 1); } },
         { "dsp", [] { testSplitIsFlat(); testLimiter(); testScope(); } },
