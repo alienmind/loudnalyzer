@@ -6,7 +6,7 @@ title: "Loudnalyzer"
 
 ![Loudnalyzer](logo.jpg)
 
-An audio plugin that makes the tracks of an album sit at a comparable loudness. Put it last on the
+An audio plugin and app that makes the tracks of an album sit at a comparable loudness. Put it last on the
 master bus, play the album once, and it finds each track, measures it and proposes one gain for
 it. Every track keeps its own dynamics.
 
@@ -15,27 +15,22 @@ it. Every track keeps its own dynamics.
 
 For Windows and macOS. Tested in a DAW on Windows. The macOS version passes the automatic checks and is not tested in a DAW.
 
-<iframe src="https://www.youtube-nocookie.com/embed/b2PZzhNrTwg" title="Loudnalyzer in one minute" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/aR5QhkRwG_c" title="Loudnalyzer 0.3.0 in two minutes" style="width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px;" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
 
-## New in 0.2.0
+## New in 0.3.0
 
-*25 December 2026*
+*26 December 2026*
 
 ![The Loudnalyzer window: a click on a time in the advice marks the passage on the timeline](window.png)
 
-- **Closer to the target.** With Record on, the plugin measures each song after its own corrections, once your DAW stops, and
-  sets the gain from that instead of an estimate.
-- **Tone match and Mono repair**: small, capped corrections for a song that stands apart, or that loses sound on a mono speaker.
-- **Hear what changes**: original, corrected, or only the difference, each of them in mono too.
-- **Advice you can click.** A click on a time takes you to that passage. The timeline shows the time in the song and in your DAW.
-- **Clearer advice**, in three parts: to fix, to check by ear, and what the plugin does by itself.
-- **It knows when an album is finished.** Measure your export again and it tells you not to correct it twice.
-- **PDF report**, with your song titles and graphs for each song.
-- **macOS version**: VST3 and Audio Unit.
+- **An app that works without a DAW.** Drop the finished WAV, AIFF or FLAC files of an album on it, listen to the correction,
+  and export them. Titles, artist, album, year and cover are taken from the files.
+- **VST2 for Windows**, next to the VST3, for DAWs that need it.
+- **Clearer buttons**: exporting is green, a new measurement is red, both at the top of the window.
 
-In a new plugin every option is on, except the detailed timeline. Projects you saved before keep their own switches.
+Install either the VST3 or the VST2, not both: a project saved with one does not open with the other.
 
-[Download 0.2.0 for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
+[Download 0.3.0 for Windows and macOS](https://github.com/alienmind/loudnalyzer/releases/latest)
 
 ## How it works
 
@@ -58,8 +53,9 @@ In a new plugin every option is on, except the detailed timeline. Projects you s
   for what gets lost on a mono speaker, and Peak control for songs that a few peaks keep too quiet.
 - Compare original and corrected in the plugin, and hear only what was changed.
 - Recommendations worked out from the measurements: which peaks hold a track back, which band is too
-  strong or too weak against the rest of the album, mono and balance problems.
-- A PDF report with a table and graphs for each song.
+  strong or too weak against the rest of the album, mono and balance problems. Click a time to go there.
+- A PDF report with a table and graphs for each song, and what to fix in the mix, to work through by hand.
+- Export of the songs as WAV, FLAC, AIFF or MP3, with names, tags and cover.
 - Stereo field, levels, spectrum, spectrogram and loudness history, to see what the numbers mean.
 - Optional AI engineer, with your own API key. It gets the measurements only, never audio or names,
   and only when you press the button. It gives advice and changes nothing.
@@ -69,6 +65,8 @@ It is not a mastering suite. It makes small, careful corrections and leaves the 
 ## Formats
 
 - **VST3** for Windows and macOS.
+- **VST2** for Windows. Tried in Ableton Live only.
+- **App** for Windows and macOS, for finished files, without a DAW.
 - **Audio Unit** for macOS. It passes Apple's check, and is not notarized: macOS asks you to allow the installer.
 - **AAX: experimental.** Not tested in Pro Tools and not PACE-signed: only Pro Tools Developer can load it.
 
