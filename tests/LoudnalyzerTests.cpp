@@ -11,7 +11,9 @@
 #include "PluginEditor.h"
 #include "PdfReport.h"
 #include "PluginProcessor.h"
+#include "Core/FileAlbum.h"
 #include "Core/Splitter.h"
+#include "Core/SongTags.h"
 
 #include <cstdlib>
 #include <functional>
@@ -2286,6 +2288,35 @@ namespace
         }
         check(folder.getChildFile("01 - First.wav").loadFileAsString().hashCode64() == untouched, "the files are not changed");
 
+        // What an export wrote comes back, whatever the files and the folder are called.
+        {
+            const auto tagged = root.getChildFile("Master v4");
+            tagged.createDirectory();
+            FileOptions o;
+            o.artist = "Real Artist";
+            o.album = "Real Album";
+            o.year = "2026";
+            juce::MemoryOutputStream png;
+            juce::PNGImageFormat().writeImageToStream(juce::Image(juce::Image::RGB, 40, 40, true, juce::SoftwareImageType()), png);
+            root.getChildFile("cover.png").replaceWithData(png.getData(), png.getDataSize());
+            o.artwork = loadArtwork(root.getChildFile("cover.png"));
+            auto written = juce::String();
+            for (int i = 1; i <= 2; ++i)
+            {
+                const auto file = tagged.getChildFile("Wrong - 0" + juce::String(3 - i) + " - Name.wav");
+                writeWav(file, sine(44100.0, 4.0, 500.0 * i, 0.1f), 44100.0, 24);
+                written << finishSong(file, o, { i, 2, "Same", {} }, [](float) { return true; });
+            }
+            auto app = makeApp(44100.0);
+            app->loadFiles({ tagged.getFullPathName() });
+            check(written.isEmpty() && waitForFiles(*app) && app->getLoadError().isEmpty(), "an album with tags " + written + app->getLoadError());
+            check(app->getAlbumText("fileArtist") == "Real Artist" && app->getAlbumText("fileAlbum") == "Real Album" && app->getAlbumText("fileYear") == "2026"
+                      && app->getTitles() == juce::StringArray { "Same", "Same" }, "its tags win over the names");
+            const auto album = readFileAlbum({ tagged.getChildFile("Wrong - 01 - Name.wav"), tagged.getChildFile("Wrong - 02 - Name.wav") });
+            check(album.songs.size() == 2 && album.songs[0].file.getFileName() == "Wrong - 02 - Name.wav", "also for the order");
+            check(loadArtwork(juce::File(app->getAlbumText("fileArtwork"))).data == o.artwork.data, "with the artwork");
+        }
+
         // Something wrong: the album that is open stays when nothing was read yet.
         const auto text = root.getChildFile("text.wav");
         text.replaceWithText("not sound");
@@ -2454,6 +2485,112 @@ namespace
         return size > 0 && std::search(from, from + all.getSize(), what, what + size) != from + all.getSize();
     }
 
+    /** Tags as other programs write them, and broken ones. */
+    void testForeignTags(const juce::File& folder, const FileOptions& o)
+    {
+        const auto wavWith = [&](const juce::MemoryBlock& tag, bool isLong)
+        {
+            juce::MemoryOutputStream w;
+            w.write(isLong ? "RF64" : "RIFF", 4);
+            w.writeInt(-1);
+            w.write("WAVE", 4);
+            if (isLong)
+            {
+                w.write("ds64", 4);
+                w.writeInt(28);
+                w.writeInt64(0);
+                w.writeInt64(6);
+                w.writeInt64(1);
+                w.writeInt(0);
+            }
+            w.write("data", 4);
+            w.writeInt(isLong ? -1 : 6);
+            w.write("abcdef", 6);
+            w.write("id3 ", 4);
+            w.writeInt((int) tag.getSize());
+            w.write(tag.getData(), tag.getSize());
+            const auto file = folder.getChildFile("foreign.wav");
+            file.replaceWithData(w.getData(), w.getDataSize());
+            return file;
+        };
+        const auto tagOf = [](int version, int flags, const juce::MemoryOutputStream& frames)
+        {
+            juce::MemoryOutputStream t;
+            t.write("ID3", 3);
+            t.writeByte((char) version);
+            t.writeByte(0);
+            t.writeByte((char) flags);
+            for (int shift = 21; shift >= 0; shift -= 7)
+                t.writeByte((char) ((frames.getDataSize() >> shift) & 127));
+            t.write(frames.getData(), frames.getDataSize());
+            return t.getMemoryBlock();
+        };
+        const auto frame = [](juce::MemoryOutputStream& to, const char* id, const void* data, size_t size, bool safe)
+        {
+            to.write(id, 4);
+            for (int i = 3; i >= 0; --i)
+                to.writeByte((char) ((size >> (i * (safe ? 7 : 8))) & (safe ? 127 : 255)));
+            to.writeShort(0);
+            to.write(data, size);
+        };
+
+        juce::MemoryOutputStream newer;
+        frame(newer, "TIT2", "\x03" "Coraz\xc3\xb3n\0Second", 16, true);
+        frame(newer, "TPE1", "\x00" "Bj\xf6rk", 6, true);
+        frame(newer, "TALB", "\x02\0A\0B", 5, true);
+        frame(newer, "TDRC", "\x03" "2025-11-02", 11, true);
+        frame(newer, "TRCK", "\x03" "7", 2, true);
+        juce::MemoryOutputStream back, front;
+        back.write("\x00image/png\0\x04\0", 13);
+        back.write("back", 4);
+        front.write("\x01image/jpeg\0\x03\xff\xfe" "C\0\0\0", 19);
+        front.write(o.artwork.data.getData(), o.artwork.data.getSize());
+        frame(newer, "APIC", back.getData(), back.getDataSize(), true);
+        frame(newer, "APIC", front.getData(), front.getDataSize(), true);
+        newer.writeRepeatedByte(0, 100);
+        const auto whole = tagOf(4, 0, newer);
+        for (const auto isLong : { false, true })
+        {
+            juce::MemoryBlock picture;
+            const auto t = readSongTags(wavWith(whole, isLong), &picture);
+            check(t.title == juce::String(juce::CharPointer_UTF8("Coraz\xc3\xb3n")) && t.artist == juce::String(juce::CharPointer_UTF8("Bj\xc3\xb6rk")) && t.album == "AB" && t.year == "2025" && t.number == 7,
+                  juce::String(isLong ? "a long WAV: " : "") + "tags of version 2.4, in every kind of text");
+            check(picture == o.artwork.data, "the front cover, not the back");
+        }
+        check(loadArtwork(folder.getChildFile("foreign.wav")).data == o.artwork.data, "artwork from a sound file");
+
+        juce::MemoryOutputStream split;
+        frame(split, "TPE1", "\x01\xff\x00\xfe" "A\0", 6, false);
+        check(readSongTags(wavWith(tagOf(3, 0x80, split), false)).artist.isEmpty(), "a frame that is longer than the tag is left out");
+        juce::MemoryOutputStream exact;
+        frame(exact, "TPE1", "\x01\xff\xfe" "A\0", 5, false);
+        juce::MemoryOutputStream apart;
+        for (size_t i = 0; i < exact.getDataSize(); ++i)
+        {
+            apart.writeByte(static_cast<const char*>(exact.getData())[i]);
+            if ((static_cast<const juce::uint8*>(exact.getData()))[i] == 0xff)
+                apart.writeByte(0);
+        }
+        check(readSongTags(wavWith(tagOf(3, 0x80, apart), false)).artist == "A", "with zeros put after every 255");
+
+        // Cut short anywhere, or with wrong bytes: it must come back, whatever it says.
+        juce::Random random(1);
+        const auto flac = readAll(folder.findChildFiles(juce::File::findFiles, false, "song*.flac").getFirst());
+        const juce::MemoryBlock start(flac.getData(), juce::jmin(flac.getSize(), (size_t) 4000)), wav = readAll(wavWith(whole, false));
+        for (int i = 0; i < 20000; ++i)
+        {
+            auto broken = i % 2 == 0 ? wav : start;
+            if (i % 4 < 2)
+                broken.setSize((size_t) random.nextInt((int) broken.getSize()));
+            for (int k = 0; k < 6 && ! broken.isEmpty(); ++k)
+                broken[(size_t) random.nextInt((int) juce::jmin(broken.getSize(), (size_t) 250))] = (char) random.nextInt(256);
+            juce::MemoryBlock picture;
+            juce::MemoryInputStream in(broken, false);
+            readSongTags(in, &picture);
+        }
+        check(true, "20000 damaged files do no harm");
+    }
+
     void testFiles()
     {
         std::cout << "Names, formats and tags" << std::endl;
@@ -2535,6 +2672,13 @@ namespace
                 check(contains(data, o.artwork.data.getData(), o.artwork.data.getSize()), "with the artwork");
             }
 
+            for (const auto* ending : { "wav", "flac", "aiff" })
+            {
+                juce::MemoryBlock picture;
+                const auto t = readSongTags(wav.withFileExtension(ending), &picture);
+                check(t.title == song.title && t.artist == o.artist && t.album == o.album && t.year == o.year && t.number == 3 && t.hasPicture && picture == o.artwork.data,
+                      label + ending + " reads back with all its tags");
+            }
             const auto mp3 = wav.withFileExtension("mp3");
             const auto data = readAll(mp3);
             const auto title = song.title.toUTF16();
@@ -2558,6 +2702,7 @@ namespace
             }
            #endif
         }
+        testForeignTags(folder, o);
         const auto wav = folder.getChildFile("stop.wav");
         writeWav(wav, sine(48000.0, 5.0, 997.0, 0.1f), 48000.0, 24);
         check(finishSong(wav, o, song, [](float x) { return x < 0.5f; }) == "Stopped", "can be stopped");
@@ -2938,8 +3083,8 @@ int main(int argc, char* argv[])
     if (argc >= 4 && juce::String(argv[1]) == "--video")
         return video(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile(argv[3]));
 
-    // --open <picture> <files or folders>: the app with an album
-    if (argc >= 4 && juce::String(argv[1]) == "--open")
+    // --open <picture> <files or folders>: the app with an album. --open-export: with the export window
+    if (argc >= 4 && juce::String(argv[1]).startsWith("--open"))
     {
         auto p = makeApp(44100.0);
         juce::StringArray paths;
@@ -2953,6 +3098,8 @@ int main(int argc, char* argv[])
         std::cout << p->getReport() << p->getLoadError() << std::endl;
         LoudnalyzerEditor editor(*p);
         editor.refresh();
+        if (juce::String(argv[1]) == "--open-export")
+            editor.getSplitPanel().open();
         const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
         file.deleteFile();
         juce::FileOutputStream out(file);

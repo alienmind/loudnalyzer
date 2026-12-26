@@ -13,7 +13,8 @@ namespace norm
         int width = 0, height = 0;
     };
 
-    /** JPEG and PNG stay as they are. GIF and very large ones are converted. Empty when it is no picture. */
+    /** From a picture, or from the front cover inside a WAV, AIFF or FLAC. JPEG and PNG stay as they are. GIF and very large
+        ones are converted. Empty when there is no picture. */
     Artwork loadArtwork(const juce::File&);
 
     /** What to write besides the sound, and how to call the files. A WAV is always written. */

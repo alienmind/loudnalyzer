@@ -24,6 +24,7 @@ namespace norm
         bool exact = true;              // false: one file that does not say where its songs start, so silence has to tell
         double rate = 0.0;              // of all songs together. The others are resampled to it
         juce::String artist, album, year;
+        juce::File artwork;             // the first file with a picture in it
     };
 
     bool isAudioFile(const juce::File&);

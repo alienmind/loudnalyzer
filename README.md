@@ -57,7 +57,7 @@ export the album once in 1 Listen. The files are 24 bit, at the rate of the proj
 - **Titles**: paste your track list, one title per line. Artist, album, year and titles are saved with the project.
 - **MP3** (320 kbps), **FLAC** and **AIFF** can be written next to the WAV. MP3 changes peaks a little, so keep the ceiling at
   -1 dB or lower.
-- **Artwork**: a JPG, PNG or GIF. It goes into every file as the front cover, together with the texts.
+- **Artwork**: a JPG, PNG or GIF. The app takes the cover inside the opened files, if there is one. It goes into every file as the front cover, together with the texts.
 
 You can also drop a finished export on the window (WAV, AIFF or FLAC) to have it cut:
 
