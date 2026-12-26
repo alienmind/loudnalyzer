@@ -28,6 +28,6 @@ Windows sound, 48 kHz; the album step brings it to the level of the voice), `sou
   The levels of the three songs were set apart for the demo. The end card says so.
 - **Song titles are made up** for the picture of the export window.
 - **The Windows 7 line is a joke for a friend** who tests the plugin there. Dry and sarcastic, no name, no logo of Microsoft.
-- Any DAW: none is named or shown. VST3 for Windows only, until there is a macOS build.
+- Any DAW: none is named or shown.
 - `say` in `script.json` holds directions for the voice in brackets, like `[sarcastic]`. The caption comes from `voice`.
 - Rendered videos stay in `tmp/promo/out`. The maintainer uploads them.
