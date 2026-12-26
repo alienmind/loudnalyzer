@@ -1,5 +1,6 @@
 // Loads the finished Loudnalyzer.dll the way a DAW does: the tests link the code, this checks the file people get.
-// It shares its header with the plugin, so it cannot prove that the header is right. Only a real DAW can.
+// It shares its header with the plugin, so it cannot prove that the header is right. Only a real DAW can. Where that header was
+// wrong before, plain numbers stand here.
 #include "pluginterfaces/vst2.x/aeffectx.h"
 #include <windows.h>
 #include <cmath>
@@ -13,6 +14,7 @@ namespace
     constexpr int block = 512;
     constexpr double rate = 44100.0;
     int failures = 0;
+    bool toldLatency = false;
     VstTimeInfo now {};
 
     void check(bool ok, const char* what)
@@ -30,6 +32,7 @@ namespace
             case audioMasterGetTime:        return (VstIntPtr) &now;
             case audioMasterGetSampleRate:  return (VstIntPtr) rate;
             case audioMasterGetBlockSize:   return block;
+            case 13:                        toldLatency = true; return 1;
             default:                        return 0;
         }
     }
@@ -72,6 +75,20 @@ int main(int argc, char* argv[])
     call(effSetSampleRate, 0, 0, nullptr, (float) rate);
     call(effSetBlockSize, 0, block);
     call(effMainsChanged, 0, 1);
+    messages(200);
+    check(toldLatency, "It tells the DAW that its latency has changed");
+    for (const int direction : { 33, 34 })
+    {
+        struct { char label[64]; int flags, arrangement; char rest[256]; } left {}, right {};
+        const bool both = call(direction, 0, 0, &left) == 1 && call(direction, 1, 0, &right) == 1;
+        // 1: active, 2: the first of a stereo pair, 4: the arrangement counts, which is 1 for stereo
+        check(both && left.flags == 7 && right.flags == 5 && left.arrangement == 1 && right.arrangement == 1,
+              direction == 33 ? "Its inputs are a stereo pair" : "Its outputs are a stereo pair");
+    }
+    check(call(44, 0, 1) == 1 && call(44, 0, 0) == 1, "It takes the bypass of the DAW");
+
+    void* fresh = nullptr;
+    const auto freshSize = call(effGetChunk, 0, 0, &fresh);
 
     // A new Loudnalyzer listens: the same sound, only later.
     constexpr int blocks = 200;
@@ -91,7 +108,7 @@ int main(int argc, char* argv[])
     now.flags = kVstTransportPlaying | kVstTempoValid;
     for (int b = 0; b < blocks; ++b)
     {
-        now.samplePos = b * block;
+        now.samplePos = b / 4 * 4 * block;   // One position for some blocks: not every DAW tells it for each.
         float* ins[] = { in[0].data() + b * block, in[1].data() + b * block };
         float* outs[] = { out[0].data() + b * block, out[1].data() + b * block };
         fx->processReplacing(fx, ins, outs, block);
@@ -103,10 +120,21 @@ int main(int argc, char* argv[])
         same = std::memcmp(in[c].data(), out[c].data() + late, sizeof(float) * (size_t) (blocks * block - late)) == 0;
     check(same, "Listen gives the same sound bit for bit, later by the latency it reports");
 
-    messages(1000);   // Until all of it is measured, or the next two states differ.
+    // Until all of it is measured, or the next two states differ.
     void* state = nullptr;
-    const auto size = call(effGetChunk, 0, 0, &state);
+    VstIntPtr size = 0;
+    std::vector<char> last;
+    for (int tries = 0; tries < 20; ++tries)
+    {
+        messages(500);
+        size = call(effGetChunk, 0, 0, &state);
+        std::vector<char> current((const char*) state, (const char*) state + size);
+        if (current == last)
+            break;
+        last.swap(current);
+    }
     check(size > 0 && state != nullptr, "It saves its state");
+    check(size > freshSize + 100, "What it played was measured");
     if (size > 0 && state != nullptr)
     {
         std::vector<char> copy((const char*) state, (const char*) state + size);

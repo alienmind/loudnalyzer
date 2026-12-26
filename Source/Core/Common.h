@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 /** Shared by the audio thread, the analysis thread and the UI. */
 namespace norm
