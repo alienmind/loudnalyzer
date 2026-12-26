@@ -5,6 +5,8 @@
   "scripts": {
     "album": "python scripts/demo_album.py",
     "shots": "node scripts/shots.mjs",
+    "voice:3": "node scripts/make_voice_elevenlabs.mjs promo3",
+    "render:3": "remotion render src/index.ts Promo3 ../tmp/promo3/out/loudnalyzer-0.3.0.mp4 --public-dir=../tmp/promo3 --codec=h264 --crf=18 --audio-codec=aac --audio-bitrate=320k",
     "voice": "node scripts/make_voice_elevenlabs.mjs",
     "studio": "remotion studio src/index.ts --public-dir=../tmp/promo",
     "render": "remotion render src/index.ts Promo ../tmp/promo/out/loudnalyzer-promo.mp4 --public-dir=../tmp/promo --codec=h264 --crf=18 --audio-codec=aac --audio-bitrate=320k",

@@ -7,7 +7,7 @@ ElevenLabs, put together with Remotion. The plugin is a last touch for a whole a
 cd video
 pnpm install
 pnpm album             # tmp/promo/source/album.wav: three songs with uneven levels
-pnpm shots             # tmp/promo/shots: the real window, frame by frame, and the real sound of its A/B player
+node scripts/shots.mjs promo   # tmp/promo/shots: the real window, frame by frame, and the real sound of its A/B player
 node --env-file=../../strdltn/.env scripts/make_voice_elevenlabs.mjs
 pnpm render:draft      # half size, to look at
 pnpm render            # tmp/promo/out/loudnalyzer-promo.mp4
@@ -20,6 +20,24 @@ Sources, not in git, all in `tmp/promo/`: `source/jam.wav` (sound of the perform
 ("SIERRA VEINS - Unbroken - AlienMind Extended Club Mix v4", at 48 kHz and 16 bit), `source/bed.wav` (music under the voice), `source/tada-original.wav` (the old
 Windows sound, 48 kHz; the album step brings it to the level of the voice), `source/cover.png` (the artwork, from the maintainer), `icon.png` and `icon-dark.png` (`doc/design/B_icon`), `fonts/`
 (`doc/design/fonts`).
+
+## The video of 0.3.0
+
+Two minutes, 16 scenes, in `video/script-0.3.0.json`. Everything it needs is in `tmp/promo3/`, laid out like `tmp/promo/`.
+
+```
+cd video
+pnpm shots             # tmp/promo3/shots, with report.pdf
+node --env-file=../../strdltn/.env scripts/make_voice_elevenlabs.mjs promo3
+pnpm render:3          # tmp/promo3/out/loudnalyzer-0.3.0.mp4
+```
+
+- `scripts/long_bed.py` makes the music long enough: it joins it to itself on the beat.
+- The report is a real one, of an album with twelve songs: pages 1 and 6, in `shots/report/` as `0000.jpg` and `0001.jpg`.
+  Any PDF tool makes them (pypdfium2, scale 2.4). `shots/report.pdf` is the one of the demo, with three songs.
+- All corrections are on, as in a new installation. The levels next to the comparison are the ones the window shows.
+- The pictures of the AI settings never hold a key or a model: `LoudnalyzerTests --video` empties the fields.
+- Windows 7 comes last, after the address and two silent seconds. VST2 is one of the formats, not an old one.
 
 ## Decisions
 

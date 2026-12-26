@@ -2970,6 +2970,8 @@ namespace
         // Measuring, the whole album in 5 seconds.
         constexpr int listenFrames = 150;
         p->setRecording(true);
+        for (const auto* id : { LoudnalyzerProcessor::glueId, LoudnalyzerProcessor::upwardId, LoudnalyzerProcessor::peakId, LoudnalyzerProcessor::monoId, LoudnalyzerProcessor::toneId })
+            set(*p, id, 1.0f);
         save("listen", 0);
         for (int f = 1; f <= listenFrames; ++f)
         {
@@ -2985,6 +2987,9 @@ namespace
         save("measured", 0);
 
         set(*p, LoudnalyzerProcessor::modeId, 1.0f);
+        if (! waitForLevels(*p))
+            return 1;
+        const auto levels = p->getView()->album.tracks;   // as the window shows them next to the comparison
         AlbumOverview* graph = nullptr;
         for (auto* child : e->getChildren())
             graph = graph != nullptr ? graph : dynamic_cast<AlbumOverview*>(child);
@@ -3032,24 +3037,102 @@ namespace
             p->player.stop();
             listen(*p, 9600);
         }
-        // The window that writes the files. The names are made up for the demo.
+        // The corrections, and what can be set about them.
+        const auto hide = [&](auto* type)
+        {
+            for (auto* child : e->getChildren())
+                if (auto* panel = dynamic_cast<decltype(type)>(child))
+                    panel->setVisible(false);
+        };
+        save("corrections", 0);
+        e->showAdvanced();
+        save("corrections", 1);
+        hide((AdvancedPanel*) nullptr);
+
+        // Louder than the peaks allow, so there is something to fix in the mix.
+        for (const auto* id : { LoudnalyzerProcessor::peakId, LoudnalyzerProcessor::glueId, LoudnalyzerProcessor::upwardId })
+            set(*p, id, 0.0f);
+        set(*p, LoudnalyzerProcessor::targetId, -10.0f);
+        if (! waitForLevels(*p))
+            return 1;
         p->setAlbumText("fileArtist", "AlienMind");
         p->setAlbumText("fileAlbum", "Dark Cyber Jam");
         p->setAlbumText("fileYear", "2026");
         p->setAlbumText("fileTitles", "Night Drive\nNeon Rain\nLast Train");
+        const auto place = p->getReport().upToFirstOccurrenceOf(" on the DAW timeline)", false, false).fromLastOccurrenceOf("(", false, false);
+        const auto from = place.upToFirstOccurrenceOf(":", false, false).getIntValue() * 60.0 + place.fromFirstOccurrenceOf(":", false, false).getIntValue();
+        std::cout << "Shown in the advice: " << place << std::endl;
+        for (int i = 0; i < 3; ++i)
+            if (tracks[(size_t) i].stats.start <= from && from <= tracks[(size_t) i].stats.end)
+                graph->onClick(i, tracks[(size_t) i].stats.start + 0.5);
+        p->player.stop();
+        listen(*p, 9600);
+        save("advice", 0);
+        e->goTo(from, from + 1.0);
+        save("advice", 1);
+        const auto pdf = makePdfReport(*p->getView(), p->readSettings(), { "AlienMind", "Dark Cyber Jam", "2026-12-26", p->getTitles() });
+        folder.getChildFile("report.pdf").replaceWithData(pdf.getData(), pdf.getSize());
+
+        // Never the account of whoever makes the pictures.
+        e->showAiSettings();
+        for (auto* child : e->getChildren())
+            if (auto* panel = dynamic_cast<AiSettingsPanel*>(child))
+                for (auto* part : panel->getChildren())
+                {
+                    if (auto* field = dynamic_cast<juce::TextEditor*>(part); field != nullptr && field->getPasswordCharacter() != 0)
+                        field->setText({}, false);
+                    if (auto* box = dynamic_cast<juce::ComboBox*>(part); box != nullptr && box->isTextEditable())
+                        box->setText({}, juce::dontSendNotification);
+                }
+        save("ai", 0);
+
+        // The app, with the songs as files. The names are made up for the demo.
+        FileOptions o;
+        o.artist = "AlienMind";
+        o.album = "Dark Cyber Jam";
+        o.year = "2026";
+        o.artwork = loadArtwork(folder.getSiblingFile("source").getChildFile("cover.png"));
+        const auto songFolder = folder.getSiblingFile("Dark Cyber Jam");
+        songFolder.deleteRecursively();
+        songFolder.createDirectory();
+        const char* const titles[] = { "Night Drive", "Neon Rain", "Last Train" };
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto& t = tracks[(size_t) i].stats;
+            Audio song(2, (int) ((t.end - t.start) * rate));
+            for (int ch = 0; ch < 2; ++ch)
+                song.copyFrom(ch, 0, album, ch, (int) (t.start * rate), song.getNumSamples());
+            const auto file = songFolder.getChildFile("0" + juce::String(i + 1) + " - " + titles[i] + ".wav");
+            writeWav(file, song, rate, 24);
+            finishSong(file, o, { i + 1, 3, titles[i], {} }, [](float) { return true; });
+        }
+        editor = nullptr;
+        p = makeApp(rate);
+        for (const auto* id : { LoudnalyzerProcessor::glueId, LoudnalyzerProcessor::upwardId, LoudnalyzerProcessor::peakId, LoudnalyzerProcessor::monoId, LoudnalyzerProcessor::toneId })
+            set(*p, id, 1.0f);
+        editor.reset(p->createEditor());
+        e = dynamic_cast<LoudnalyzerEditor*>(editor.get());
+        save("app", 0);
+        p->loadFiles({ songFolder.getFullPathName() });
+        if (! waitForFiles(*p) || ! waitForLevels(*p))
+            return 1;
+        e->refresh();
+        juce::Thread::sleep(600);
+        p->update(true);
+        save("app", 1);
         LoudnalyzerProcessor::setOption("filePattern", "%a - %b - %n - %t");
-        for (const auto* id : { "fileMp3", "fileFlac" })
+        for (const auto* id : { "fileMp3", "fileFlac", "fileAiff" })
             LoudnalyzerProcessor::setOption(id, true);
-        const auto cover = folder.getSiblingFile("source").getChildFile("cover.png");
-        if (cover.existsAsFile())
-            p->setAlbumText("fileArtwork", cover.getFullPathName());
         e->getSplitPanel().open();
+        for (auto* child : e->getSplitPanel().getChildren())   // the panel read its switches when it was made
+            if (auto* t = dynamic_cast<juce::ToggleButton*>(child))
+                t->setToggleState(true, juce::dontSendNotification);
         save("files", 0);
         folder.getChildFile("compare.wav").deleteFile();
         writeWav(folder.getChildFile("compare.wav"), sound, rate, 16);
 
         juce::Array<juce::var> songs;
-        for (const auto& t : tracks)
+        for (const auto& t : levels)
         {
             auto* o = new juce::DynamicObject();
             o->setProperty("lufs", t.stats.lufs);
