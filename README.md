@@ -2,7 +2,7 @@
 
 ![Loudnalyzer](doc/logo.jpg)
 
-[Watch the video](https://youtu.be/b2PZzhNrTwg) (one minute)
+[Watch the video](https://youtu.be/aR5QhkRwG_c) (two minutes)
 
 **Gentle mastering for whole albums.** Loudnalyzer brings your songs to a comparable loudness, keeps
 peaks under the ceiling and tidies the sound lightly, while leaving the dynamics of each song as intact
