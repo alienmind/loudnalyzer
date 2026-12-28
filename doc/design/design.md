@@ -1,7 +1,6 @@
 # Design assets
 
-The Loudnalyzer logo, made from the brief in [LOGO_PROMPT.md](../LOGO_PROMPT.md). The chosen
-concept is the first one: three waveforms of different heights, each with its own shape, on one
+The Loudnalyzer logo: three waveforms of different heights, each with its own shape, on one
 shared target line. Delivered on 2026-12-24 as `Loudnalyzer_Logo_Assets.zip` and unpacked here.
 The zip itself is not in git.
 

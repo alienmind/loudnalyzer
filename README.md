@@ -216,15 +216,6 @@ The prompt is [prompts/mastering_engineer.md](prompts/mastering_engineer.md).
 prompt, how to answer and the measurements as JSON. Give it to the AI, with your songs if it can listen, and paste
 the answer back. The plugin sends nothing.
 
-## What comes next
-
-Plans, not promises. Each one off by default, with a cap, and to be heard in A/B:
-
-1. **Reference**: a finished album next to yours, as a picture.
-2. **Album tone**: a low and a high shelf, set by hand, the same for all songs.
-
-Not planned: saturation, widening, or making things as loud as possible. Details are in [doc/TODO.md](doc/TODO.md).
-
 ## Limits
 
 - The host must report a timeline position. Without one the tracks cannot be told apart.
@@ -308,7 +299,7 @@ release with installers and zips; a tag with a suffix, like `v0.2.0-beta1`, is a
 `LoudnalyzerTests --report report.pdf` writes a report,
 and `LoudnalyzerTests --speed` measures how fast an export can go.
 
-How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). What is left: [doc/TODO.md](doc/TODO.md).
+How it works: [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md). How to help: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
