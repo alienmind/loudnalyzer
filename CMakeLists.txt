@@ -134,6 +134,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/Core/Analyser.cpp
     Source/Core/Album.cpp
     Source/Core/Advice.cpp
+    Source/Core/Takes.cpp
     Source/Core/Chain.cpp
     Source/Core/Splitter.cpp
     Source/Core/SongFiles.cpp
@@ -148,6 +149,7 @@ target_sources(Loudnalyzer PRIVATE
     Source/SplitPanel.cpp
     Source/AdvancedPanel.cpp
     Source/OwnAnalysisPanel.cpp
+    Source/TakesPanel.cpp
     Source/PdfReport.cpp
 )
 target_include_directories(Loudnalyzer PRIVATE Source)

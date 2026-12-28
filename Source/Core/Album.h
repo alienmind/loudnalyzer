@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 #include "Analyser.h"
 
@@ -27,7 +28,9 @@ namespace norm
     struct TrackStats
     {
         double start = 0.0, end = 0.0;           // seconds, first and last sound
-        bool wholeHeard = true;                  // measured without holes, and with some silence at both ends
+        bool wholeHeard = true;                  // measured without holes, and with something measured before and after it
+        bool startHeard = true, endHeard = true; // when not: which end has nothing measured next to it
+        double missingSeconds = 0.0, missingAt = 0.0;   // holes inside the song: all together, and where the longest begins
         double cutBefore = 0.0, cutAfter = 0.0;  // quietest place of the gap on each side
         bool exact = false;                      // from a file of its own: start and end are known, not found by silence
         float lufs = silenceDb, range = 0.0f;    // integrated (gated), LRA
@@ -41,6 +44,8 @@ namespace norm
         std::vector<PeakMoment> peakBySecond;
         std::vector<std::array<float, numThirds>> crossBySecond;   // left times right, see Frame. Same seconds as the others
         bool crossKnown = false;
+        int stepSeconds = 0;                     // average loudness in steps from the start, 30 at most. Empty: not measured
+        std::vector<std::optional<float>> lufsByStep;
         std::array<double, 200> powerByPeak {};  // K-weighted power of the frames, by their true peak: steps of 0.5 dB from -80 dB
     };
 
@@ -111,6 +116,7 @@ namespace norm
         float liftDb = 0.0f;         // upward compression: the most it adds to a quiet moment
         float liftedDb = 0.0f;       // and what that does for the loudness of the track
         float expectedLufs = silenceDb;
+        float reachableLufs = silenceDb;   // the loudest it can get under the ceiling, whatever the target
         bool limitedByPeak = false;
         std::array<float, numBands> bandDb {};         // level against loudness
         std::array<float, numBands> againstAlbumDb {}; // the same, minus the album's median
@@ -132,6 +138,7 @@ namespace norm
     {
         std::vector<Proposal> tracks;
         std::vector<Advice> advice;    // about the album as a whole, often empty
+        bool single = false;           // one song and no more to come: nothing to compare it with. Only changes words
         bool finished = false;         // measured like an export of this plugin: at the target, or stopped by the ceiling
         Plan plan;
         std::array<float, numThirds> spectrumDb {};    // album average, loudness removed
@@ -139,6 +146,24 @@ namespace norm
         float usedTarget = 0.0f;
         float maxGainDb = 0.0f;    // no track is raised by more, see Settings
     };
+
+    /** A third octave from 30 to 300 Hz that stands apart from the one on each side: a bump above both, or a gap under both. */
+    struct BassPlace
+    {
+        int third;
+        float below, above;   // dB against the one on each side
+        bool isBump() const { return below > 0.0f; }
+        float size() const { return juce::jmin(std::abs(below), std::abs(above)); }
+    };
+    constexpr float bumpDb = 3.0f, gapDb = 5.0f;
+    /** The largest first, two at most. The spectrum is against the loudness of the song. Those next to a frequency in told are left out. */
+    std::vector<BassPlace> findBassPlaces(const std::array<float, numThirds>& spectrumDb, const std::vector<double>& told = {});
+
+    /** What of a song was not measured: "inside", "start" or "end", the worst one first. Empty when all of it was. */
+    const char* missingPart(const TrackStats&);
+
+    /** "Whole song" or "Whole album": the heading over what is said about all of it. */
+    const char* wholeName(const AlbumPlan&);
 
     /** A time or a passage in the text of an advice: which letters, and the place on the timeline. */
     struct TimeLink { int first, last; double from, to; };

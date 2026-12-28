@@ -153,9 +153,22 @@ that measurements came in during the last second, because some hosts just stop c
 - **Finished** (`AlbumPlan::finished`): every track within 0.5 dB of the target, or under it with its peak within 0.2 dB of the ceiling, and at
   least half of them at the target. Then nothing is said about what a second correction would do. It only changes words, never a gain.
 
+**A single** (`AlbumPlan::single`): one track, and not listening any more. While it plays, the first track of an album looks the same. It only changes
+words and what goes to an AI, never a gain. Two tracks are still an album.
+
+- **Bass**: a third octave from 30 to 300 Hz against the one on each side. 3 dB over both is a bump, 5 dB under both is a hole, two places at most. A bump
+  next to a hole is one fact, and what Resonance names is not told again. A script with the same rule found such places in 4 of 13 real songs, 3.6 to 12.2 dB.
+- **Level**: a true peak over 0 dBTP is a fault. When the peak is fine and only the target turns the song down, that is optional.
+- **Not measured** (`missingPart`): `wholeHeard` is false for holes of 1 s in all, or when none of the 3 frames before the first or after the last sound
+  was measured. A DAW that stops with the last sound gives the last case. It looks the same as a stop in the middle of the song, so the advice names both.
+  `measureNext` needs `wholeHeard` too: the start and end of an open song can still move, and with them the key of its levels. With a Shortest gap
+  of 1 s, one hole of a second or more cuts the song in two, and then it is no single.
+
 `Advice::kind` sorts the list: to fix, to check by ear, what the plugin does. Notes of an AI have none.
 
-`Ai/Engineer` sends the same facts, with these findings in them, so an AI that agrees is no second opinion. OpenAI itself gets them through
+`Ai/Engineer` sends the same facts, with these findings in them, so an AI that agrees is no second opinion. `processingLoss` is there because
+`gain` also makes up for what filters, compressors and limiter take: loudness + gain - loss + upward compression is the expected loudness. A single goes without the comparison
+with the album, and with its loudness in at most 30 steps. OpenAI itself gets them through
 its Responses API, with `store: false` because it keeps requests otherwise. All others get an OpenAI compatible
 `/chat/completions`. Both with `prompts/mastering_engineer.md` as the system prompt. It lists the
 models with the key, asks for JSON, and drops what is malformed. The user sees only the
@@ -174,6 +187,15 @@ by DPAPI, and under `~/Library/Application Support` on macOS, mode 600 and not e
 
 `PdfReport.cpp` has a small writer for text, lines and rectangles, because JUCE has none. It uses the Helvetica that every reader brings, with its
 widths for the line breaks. The marks in the spectrum are `Advice::hz`. Titles are in the report and in Copy all, never in what goes to an AI.
+
+## Takes
+
+A take (`Core/Takes.h`) is the measurement of one moment: per track the numbers that `compareTakes` needs, the settings and a name. No sound, and never
+sent to an AI. At most 20, as JSON in the project, in the app in `options.json`. `clearAlbum` leaves them alone, because a new mix is measured after a reset.
+
+`compareTakes` compares two or three, each with the one on its left. It gives a verdict only where one direction is better for any music, and only for a
+difference above a threshold. The rest is shown without one. Tone is each band against the loudness of the take, in four fixed bands: the bands of the
+plan move with the album, and two takes would not have the same ones. When settings or length differ, a note says so.
 
 ## Releases
 

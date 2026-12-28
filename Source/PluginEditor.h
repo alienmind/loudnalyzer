@@ -5,6 +5,7 @@
 #include "Panels.h"
 #include "AdvancedPanel.h"
 #include "OwnAnalysisPanel.h"
+#include "TakesPanel.h"
 #include "SplitPanel.h"
 #include "Theme.h"
 
@@ -157,6 +158,7 @@ public:
     void showAdvanced() { advanced.open(); }
     void showAiSettings() { aiSettings.open(); }
     void showOwnAnalysis() { ownAnalysis.open(); }
+    TakesPanel& getTakesPanel() { return takes; }
     int getSelectedTrack() const { return selected; }
     void showSplit(const juce::StringArray& paths) { splitPanel.split(paths); }
     void showExport(const juce::File& folder) { splitPanel.exportTo(folder); }
@@ -240,6 +242,8 @@ private:
     OwnAnalysisPanel ownAnalysis { processor };
     juce::TextButton ownAnalysisButton { "Run my own AI analysis" };
     AdvancedPanel advanced { processor.parameters };
+    TakesPanel takes { processor };
+    juce::TextButton takesButton { "Takes" };
     juce::Rectangle<int> logoArea, stepArea, modeArea, targetCard, soundCard, findCard, tableCard, statusArea, meterArea, adviceCard;
     float limiterDb = 0.0f, limiterPlannedDb = 0.0f;   // both 0 or below
     int limiterHold = 0;

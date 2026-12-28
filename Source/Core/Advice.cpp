@@ -121,6 +121,12 @@ namespace norm
             if (atTarget == 0 || atTarget * 2 < album.tracks.size())
                 return;
             album.finished = true;
+            if (album.single)
+            {
+                album.advice.push_back({ Priority::high, Kind::none, {}, "This song looks finished. Do not correct it again",
+                                         "It is at the target. A second pass would filter and compress the sound again and bring nothing: the gain in the table is what that pass would do. To change something, go back to the mix." });
+                return;
+            }
             const auto one = quieter.size() == 1;
             album.advice.push_back({ Priority::high, Kind::none, {}, "This album looks finished. Do not correct it again",
                                      (quieter.isEmpty() ? juce::String("Every track is at the target.")
@@ -245,6 +251,66 @@ namespace norm
             }
         }
 
+        /** A single has no album to compare its tone with, so its bass is compared with itself: a third octave that stands apart from
+            both sides. The limits are lower than for Resonance, so it is only a place to listen to, and two at most. */
+        void adviseBass(Proposal& p)
+        {
+            std::array<float, numThirds> spectrum;
+            for (size_t i = 0; i < numThirds; ++i)
+                spectrum[i] = powerToDb(p.stats.spectrum[i]) - p.stats.lufs;
+            std::vector<double> told;   // by Resonance
+            for (const auto& a : p.advice)
+                if (a.hz > 0.0)
+                    told.push_back(a.hz);
+            for (const auto& x : findBassPlaces(spectrum, told))
+            {
+                const auto hz = thirdCentre(x.third);
+                const auto range = hertz(thirdUpperEdge(x.third - 1)) + " to " + hertz(thirdUpperEdge(x.third));
+                const juce::String word = x.isBump() ? " dB over " : " dB under ";
+                const auto sides = oneDecimal(std::abs(x.below)) + word + "what lies below it and " + oneDecimal(std::abs(x.above)) + word + "what lies above it";
+                if (x.isBump())
+                    p.advice.push_back({ Priority::low, Kind::check, {}, "Listen for what stands out around " + hertz(hz) + ": mute the low sounds one at a time",
+                                         "The range from " + range + " is " + sides + ". It can be the body of a kick, a bass note, or two sounds that add up. Fine if you like it. If it booms, change that sound in the mix, not the master.", hz });
+                else
+                    p.advice.push_back({ Priority::low, Kind::check, {}, "Listen for a gap around " + hertz(hz),
+                                         "The range from " + range + " is " + sides + ". Fine if nothing is meant to play there. Two low sounds can also cancel each other: turn the polarity of one around and compare at the same volume. Do not fill the gap with an EQ on the master.", hz });
+            }
+        }
+
+        /** The level of a single as it came in: what is a fault, and what only the target asks for. */
+        void adviseLevel(Proposal& p, const Settings& s)
+        {
+            const auto peak = p.stats.truePeakDb;
+            const auto over = peak - s.ceilingDb;
+            if (over > 0.05f)
+            {
+                const auto without = "Loudnalyzer keeps what it puts out under " + oneDecimal(s.ceilingDb) + " dBTP. If you export without it, turn the master down by " + oneDecimal(over) + " dB.";
+                if (peak > 0.05f)
+                    p.advice.push_back({ Priority::high, Kind::fix, {}, "Bring the true peak down: it is +" + oneDecimal(peak) + " dBTP, " + oneDecimal(over) + " dB over the ceiling",
+                                         "Over 0 dBTP a player or an MP3 can distort. " + without });
+                else if (! p.limitedByPeak)
+                    p.advice.push_back({ Priority::low, Kind::does, {}, "The true peak comes down to the ceiling or lower", "It is " + oneDecimal(peak) + " dBTP as it comes in. " + without });
+            }
+            else if (p.gainDb < -0.5f && p.wantedGainDb - p.trimDb < -0.5f && ! p.limitedByPeak)
+                p.advice.push_back({ Priority::low, Kind::does, {}, "Turning this song down by " + oneDecimal(-p.gainDb) + " dB is optional",
+                                     "Its true peak of " + oneDecimal(peak) + " dBTP is fine. Only the target of " + oneDecimal(s.targetLufs) + " LUFS asks for it: the song comes in at " + oneDecimal(p.stats.lufs) + ". To keep it louder, choose a higher target." });
+        }
+
+        /** Which part of a single is missing. Its end cannot be told from a stop in the middle: both have nothing after them. */
+        void adviseMissing(Proposal& p)
+        {
+            const auto& t = p.stats;
+            if (t.missingSeconds > 0.0)
+                p.advice.push_back({ Priority::medium, Kind::fix, {}, "Play this song again: part of it was not measured",
+                                     oneDecimal((float) t.missingSeconds) + " s are missing, the longest part from " + formatTime(t.missingAt - t.start) + " into the track. The numbers can still change." });
+            if (! t.startHeard)
+                p.advice.push_back({ Priority::low, Kind::fix, {}, "Start playing a second before the song",
+                                     "Nothing was measured before its first sound, so its beginning can be missing." });
+            if (! t.endHeard)
+                p.advice.push_back({ Priority::low, Kind::fix, {}, "Let it play a few seconds past the end",
+                                     "The measurement stops " + formatTime(t.end - t.start) + " into the track, while it still sounds. If the song ends there, only the silence after it is missing and the numbers hold. If not, the rest of the song is missing." });
+        }
+
         /** Which frequencies cancel in mono, and where in the song. False when none do or it is not known. */
         bool adviseMono(Proposal& p, const std::array<float, numBands - 1>& crossovers, bool finished)
         {
@@ -320,6 +386,36 @@ namespace norm
     {
         return kind == Kind::fix ? "To fix" : kind == Kind::check ? "To check by ear" : kind == Kind::does ? "What Loudnalyzer does" : "";
     }
+
+    std::vector<BassPlace> findBassPlaces(const std::array<float, numThirds>& level, const std::vector<double>& told)
+    {
+        std::vector<BassPlace> places, result;
+        for (int t = 1; t < numThirds - 1; ++t)
+        {
+            if (thirdCentre(t) < 30.0 || thirdCentre(t) > 300.0)
+                continue;
+            const auto here = level[(size_t) t], left = level[(size_t) t - 1], right = level[(size_t) t + 1];
+            const BassPlace x { t, here - left, here - right };
+            const auto bump = x.below >= bumpDb && x.above >= bumpDb && here > -20.0f;
+            const auto gap = x.below <= -gapDb && x.above <= -gapDb && left > -20.0f && right > -20.0f;
+            const auto known = std::any_of(told.begin(), told.end(), [t](double hz) { return std::abs(3.0 * std::log2(hz / thirdCentre(t))) < 1.5; });
+            if ((bump || gap) && ! known)
+                places.push_back(x);
+        }
+        std::stable_sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
+        for (const auto& x : places)
+            // A bump next to a gap is one fact.
+            if (result.size() < 2 && std::none_of(result.begin(), result.end(), [&x](const auto& r) { return std::abs(r.third - x.third) <= 1; }))
+                result.push_back(x);
+        return result;
+    }
+
+    const char* missingPart(const TrackStats& t)
+    {
+        return t.wholeHeard ? "" : ! t.startHeard && t.missingSeconds == 0.0 ? "start" : ! t.endHeard && t.missingSeconds == 0.0 ? "end" : "inside";
+    }
+
+    const char* wholeName(const AlbumPlan& album) { return album.single ? "Whole song" : "Whole album"; }
 
     const char* bandName(int band)
     {
@@ -403,6 +499,8 @@ namespace norm
         const auto compare = listeningAt < 0.0 && album.tracks.size() >= minTracksToCompare;
         album.advice.clear();
         album.finished = false;
+        // The first song of an album looks the same while the rest is still to come.
+        album.single = listeningAt < 0.0 && album.tracks.size() == 1;
         if (listeningAt < 0.0)
             findFinished(album, s);
         if (compare)
@@ -433,6 +531,8 @@ namespace norm
             if (! album.finished)
                 advisePeaks(p, s);
             adviseTone(album, i, s, compare);
+            if (album.single)
+                adviseBass(p);
             adviseStereoAndDynamics(album, p, s, medianRange, compare, false);
             const auto seconds = (int) p.stats.peakBySecond.size();
             const auto quietGain = p.gainDb + (p.liftedDb > 0.05f ? p.liftDb : 0.0f);
@@ -444,13 +544,20 @@ namespace norm
             if (manyPeaks && ! album.finished)
                 p.advice.push_back({ Priority::medium, Kind::check, {}, "Compare A and B: Peak control works in many places of this track",
                                      peaksTaken + ". These are no longer a few peaks, so hits can lose their punch. A lower target or fewer peaks in the mix avoids it." });
-            if (! p.stats.wholeHeard)
+            if (album.single)
+                adviseMissing(p);
+            else if (! p.stats.wholeHeard)
                 p.advice.push_back({ Priority::medium, Kind::fix, {}, "Play this track from start to end",
                                      "Part of it, or the silence around it, was not measured, so its numbers can still change." });
+            if (album.single && ! album.finished)
+                adviseLevel(p, s);
             std::stable_sort(p.advice.begin(), p.advice.end(), inOrder);
             auto differs = false;
             for (size_t b = 0; b < numBands; ++b)
                 differs = differs || isStyle(p, b);
+            if (album.single && (p.advice.empty() || p.advice.front().kind == Kind::does))
+                p.advice.insert(p.advice.begin(), { Priority::low, Kind::none, {}, "Nothing to fix: ready for listening tests",
+                                                    "Level, stereo and dynamics are fine, and nothing stands out from 30 to 300 Hz. Listen in mono, at low volume and on a second system." });
             if (p.advice.empty())
                 p.advice.push_back({ Priority::low, Kind::none, {}, album.finished ? "Nothing to fix" : "Nothing to fix: the gain is enough",
                                      compare && differs ? "Level and stereo are fine. Its tone is far from the other songs: see Whole album."

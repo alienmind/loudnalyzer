@@ -90,6 +90,11 @@ about the whole album. It pastes into a spreadsheet.
 **PDF report** saves the same to read, print or send, with a page part for each track: its loudness over time with the peaks that hold
 it back, and its spectrum against the album with the frequencies that the advice is about.
 
+**Takes** compares versions of a mix. Measure a song or an album, press **Takes** and **Keep this take**. Change the mix, measure
+again, and choose two or three takes to see them side by side. A green + says better than the take on its left, a red - says worse, for what
+can be judged: true peak, reaching the target, bumps and gaps in the bass, mono, balance, and room for hits. Loudness, range, width and tone are a matter of
+taste and get no mark. A take is only numbers, no sound. Up to 20 are saved with the project, and **Reset** keeps them.
+
 | Control | What it does |
 |---|---|
 | Target | Integrated loudness for every track. A profile fills in target and ceiling |
@@ -184,6 +189,11 @@ next to them. **Click a time**, in the advice or in the table, to go there: the 
 2 Correct the sound it plays from two seconds before. It cannot move the play head of the DAW. While you play or export in Listen, the window goes to the track being measured and shows
 what can be told so far. The rest comes when the track ends, and nothing is compared with the album before you stop. Comparing the tone needs at least 3 tracks. A track that
 was not played from start to end says so.
+
+**One song on its own** is a single. Nothing is compared with an album then. Its bass is compared with itself: a narrow range from 30 to
+300 Hz that stands 3 dB over both sides, or lies 5 dB under them, is named as a place to listen to, two at most. The advice says when only the target
+turns the song down, which is optional, and which part was not measured. Let the DAW play or export a few seconds past the end:
+otherwise the plugin cannot know that the song was over.
 
 ## What you see
 
