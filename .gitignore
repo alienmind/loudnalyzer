@@ -73,10 +73,10 @@ Testing/
 CMakeUserPresets.json
 
 # Scratch work
-tmp/*
-!tmp/.gitkeep
-
+tmp/
 
 # The designer's package. Its content is unpacked in doc/design/.
 doc/design/*.zip
-video/node_modules/
+
+# Settings of one person
+.vscode/
