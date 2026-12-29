@@ -6,7 +6,7 @@ using namespace ui;
 namespace
 {
     constexpr const char* intro =
-        "1.  Copy or save the request. It holds the prompt, how to answer, and the measurements of the album as JSON.\n"
+        "1.  Copy or save the request. It holds the prompt, how to answer, and the measurements as JSON.\n"
         "2.  Give it to the AI of your choice. If that one can listen, add the audio of your songs yourself.\n"
         "3.  Paste its answer below, or load it from a file. It shows up as if you had pressed Ask AI engineer.\n"
         "The plugin sends nothing. No names and no key are in the request.";
@@ -43,7 +43,7 @@ void OwnAnalysisPanel::open()
     copyButton.setEnabled(measured);
     saveButton.setEnabled(measured);
     if (! measured)
-        say("Measure the album first: 1 Listen, and play it once.", false);
+        say("Measure your song or album first: 1 Listen, and play it once.", false);
     setVisible(true);
     toFront(true);
 }

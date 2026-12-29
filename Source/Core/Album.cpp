@@ -151,8 +151,22 @@ namespace norm
             };
             // A jump of the play head loses a frame or two: that is not a hole.
             const auto [first, last] = regions[i];
-            t.wholeHeard = last - first - measured(first, last) < framesPerSecond
-                        && (first == 0 || measured(first - 3, first) > 0) && measured(last, last + 3) > 0;
+            t.startHeard = first == 0 || measured(first - 3, first) > 0;
+            t.endHeard = measured(last, last + 3) > 0;
+            if (const auto missing = last - first - measured(first, last); missing >= framesPerSecond)
+            {
+                t.missingSeconds = missing * frameSeconds;
+                for (int n = first, run = 0, longest = 0; n < last; ++n)
+                {
+                    run = frames[(size_t) n].valid ? 0 : run + 1;
+                    if (run > longest)
+                    {
+                        longest = run;
+                        t.missingAt = (n + 1 - run) * frameSeconds;
+                    }
+                }
+            }
+            t.wholeHeard = t.missingSeconds == 0.0 && t.startHeard && t.endHeard;
             tracks.push_back(std::move(t));
         }
         return tracks;
@@ -194,6 +208,26 @@ namespace norm
         const auto ranged = gated(shortTerm, -20.0);
         t.shortTermMax = shortTerm.empty() ? silenceDb : powerToLufs(*std::max_element(shortTerm.begin(), shortTerm.end()));
         t.range = ranged.empty() ? 0.0f : powerToLufs(percentile(ranged, 0.95)) - powerToLufs(percentile(ranged, 0.10));
+
+        t.stepSeconds = 600;
+        for (const auto step : { 300, 120, 60, 30, 20, 15, 10, 5 })
+            if (last - first <= 30 * step * framesPerSecond)
+                t.stepSeconds = step;
+        t.lufsByStep.clear();
+        for (int from = first, step = t.stepSeconds * framesPerSecond; from < last; from += step)
+        {
+            auto sum = 0.0;
+            auto heard = 0;
+            for (int i = from; i < juce::jmin(last, from + step); ++i)
+                if (const auto& f = frames[(size_t) i]; f.valid)
+                {
+                    sum += f.kPower;
+                    ++heard;
+                }
+            // Less than a second at the end says nothing about a section.
+            if (last - from >= framesPerSecond)
+                t.lufsByStep.push_back(heard >= framesPerSecond ? std::optional<float>(powerToLufs(sum / heard)) : std::nullopt);
+        }
 
         double ll = 0, rr = 0, lr = 0;
         float peak = 0;
@@ -796,8 +830,9 @@ namespace norm
             p.maxGainDb = s.ceilingDb - truePeakDb;
             const auto most = juce::jmin(p.maxGainDb, s.maxGainDb);
             const auto over = peaksToo ? juce::jlimit(0.0f, s.peakMaxDb, s.maxGainDb - most) : 0.0f;
-            common = juce::jmin(common, p.stats.lufs - p.lossDb + most + over
-                                            + shapedLoudness(powerByPeak[i], s, most + over, over, liftsToo ? s.upwardMaxDb : 0.0f));
+            p.reachableLufs = p.stats.lufs - p.lossDb + most + over
+                            + shapedLoudness(powerByPeak[i], s, most + over, over, liftsToo ? s.upwardMaxDb : 0.0f);
+            common = juce::jmin(common, p.reachableLufs);
         }
 
         album.commonLufs = common;

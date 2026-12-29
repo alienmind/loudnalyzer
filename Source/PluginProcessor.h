@@ -8,6 +8,7 @@
 #include "Core/Analyser.h"
 #include "Core/Chain.h"
 #include "Core/FileAlbum.h"
+#include "Core/Takes.h"
 #include "Core/Player.h"
 #include "Core/Profiles.h"
 #include "Core/Scope.h"
@@ -120,6 +121,10 @@ public:
     /** The same by hand, with any AI: the request as a text, and what it answered. The error is empty when it was usable. */
     juce::String getOwnRequest();
     juce::String useOwnAnswer(const juce::String& reply);
+    /** Message thread. Measurements that were kept. Saved with the project; the app without a DAW has one list for all. They stay when
+        the album is cleared: a new mix is measured after that. */
+    std::vector<norm::Take> getTakes() const;
+    void setTakes(const std::vector<norm::Take>&);
     bool isAskingEngineer() const { return asking.load(); }
     void stopAsking();
     int getAskingSeconds() const { return (int) ((juce::Time::getMillisecondCounter() - askedAt) / 1000); }

@@ -744,7 +744,7 @@ juce::String LoudnalyzerProcessor::useOwnAnswer(const juce::String& reply)
     const auto v = getView();
     const auto numTracks = (int) v->album.tracks.size();
     if (numTracks == 0)
-        return "Measure the album first";
+        return "Measure your song or album first";
     if (asking)
         return "Wait until Ask AI engineer is done";
     if (reply.length() > 500000)
@@ -760,6 +760,21 @@ juce::String LoudnalyzerProcessor::useOwnAnswer(const juce::String& reply)
     aiError = {};
     update(true);
     return {};
+}
+
+static const juce::Identifier takesText { "takes" };
+
+std::vector<Take> LoudnalyzerProcessor::getTakes() const
+{
+    return readTakes(filesOnly ? getOption(takesText).toString() : getAlbumText(takesText));
+}
+
+void LoudnalyzerProcessor::setTakes(const std::vector<Take>& takes)
+{
+    if (filesOnly)
+        setOption(takesText, writeTakes(takes));   // there is no project to save them with
+    else
+        setAlbumText(takesText, writeTakes(takes));
 }
 
 void LoudnalyzerProcessor::stopAsking()
@@ -808,9 +823,9 @@ juce::String LoudnalyzerProcessor::getReport() const
     if (const auto estimated = estimatedTracks(v->album); estimated.isNotEmpty())
         text << "\n" << estimated << "\n";
     if (! v->album.advice.empty())
-        text << "\nWhole album, measured\n" << listed(v->album.advice) << "\n";
+        text << "\n" << wholeName(v->album) << ", measured\n" << listed(v->album.advice) << "\n";
     if (v->notes.album.isNotEmpty())
-        text << "\nWhole album, AI engineer" << (v->notesAreOld ? " (about an earlier measurement)" : "") << "\n" << v->notes.album.trim() << "\n";
+        text << "\n" << wholeName(v->album) << ", AI engineer" << (v->notesAreOld ? " (about an earlier measurement)" : "") << "\n" << v->notes.album.trim() << "\n";
     return text;
 }
 

@@ -141,8 +141,10 @@ namespace ai
                 const auto from = b == 0 ? 20.0 : (double) album.plan.crossovers[b - 1];
                 const auto to = b == norm::numBands - 1 ? 20000.0 : (double) album.plan.crossovers[b];
                 bands.add(object({ { "name", norm::bandName((int) b) }, { "fromHz", juce::roundToInt(from) }, { "toHz", juce::roundToInt(to) },
-                                   { "vsAlbum", number(p.againstAlbumDb[b]) }, { "level", number(p.bandDb[b]) }, { "compression", number(p.reductionDb[b]) },
+                                   { "level", number(p.bandDb[b]) }, { "compression", number(p.reductionDb[b]) },
                                    { "correlation", t.crossKnown ? number(p.correlation[b], 2) : var() } }));
+                if (! album.single)   // it would be compared with itself
+                    bands.getReference(bands.size() - 1).getDynamicObject()->setProperty("vsAlbum", number(p.againstAlbumDb[b]));
             }
 
             auto* spectrum = new juce::DynamicObject();
@@ -164,12 +166,26 @@ namespace ai
             for (const auto& a : p.advice)
                 findings.add(a.action + ". " + a.why);
 
-            tracks.add(object({ { "track", (int) i + 1 }, { "start", norm::formatTime(t.start) }, { "length", norm::formatTime(t.end - t.start) },
+            const juce::String missing = norm::missingPart(t);
+            auto track = object({ { "track", (int) i + 1 }, { "start", norm::formatTime(t.start) }, { "length", norm::formatTime(t.end - t.start) },
                                 { "lufs", number(t.lufs) }, { "lra", number(t.range) }, { "shortTermMax", number(t.shortTermMax) },
                                 { "truePeak", number(t.truePeakDb) }, { "peakToLoudness", number(t.truePeakDb - t.lufs) },
+                                { "incomplete", missing.isEmpty() ? var() : var(missing) },
+                                // So that lufs + gain - processingLoss + upwardCompression is expectedLufs.
+                                { "processingLoss", number(p.lossDb + p.peakLossDb) },
                                 { "gain", number(p.gainDb) }, { "limitedByPeak", p.limitedByPeak }, { "peakControl", number(p.peakDb) }, { "upwardCompression", number(p.liftedDb) }, { "expectedLufs", number(p.expectedLufs) },
                                 { "correlation", number(t.correlation, 2) }, { "balance", number(t.balanceDb) }, { "sideVsMid", number(t.widthDb) },
-                                { "bands", bands }, { "spectrumVsAlbum", spectrumHolder }, { "spectrumLevel", levelHolder }, { "loudestPeaks", peaks }, { "findings", findings } }));
+                                { "bands", bands }, { "spectrumLevel", levelHolder }, { "loudestPeaks", peaks }, { "findings", findings } });
+            if (album.single)
+            {
+                juce::Array<var> steps;
+                for (const auto& lufs : t.lufsByStep)
+                    steps.add(lufs.has_value() ? number(*lufs) : var());
+                track.getDynamicObject()->setProperty("loudnessOverTime", object({ { "stepSeconds", t.stepSeconds }, { "lufs", steps } }));
+            }
+            else
+                track.getDynamicObject()->setProperty("spectrumVsAlbum", spectrumHolder);
+            tracks.add(track);
         }
 
         juce::Array<var> albumFindings;
@@ -177,7 +193,7 @@ namespace ai
             albumFindings.add(a.action + ". " + a.why);
 
         const auto facts = object({ { "target", object({ { "lufs", number(settings.targetLufs) }, { "ceiling", number(settings.ceilingDb) } }) },
-                                    { "album", object({ { "tracks", (int) album.tracks.size() }, { "reachableLufs", number(album.commonLufs) }, { "finished", album.finished }, { "findings", albumFindings } }) },
+                                    { "album", object({ { "tracks", (int) album.tracks.size() }, { "single", album.single }, { "reachableLufs", number(album.commonLufs) }, { "finished", album.finished }, { "findings", albumFindings } }) },
                                     { "tracks", tracks } });
         return juce::JSON::toString(facts, juce::JSON::FormatOptions().withSpacing(juce::JSON::Spacing::none).withMaxDecimalPlaces(2));
     }

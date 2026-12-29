@@ -1,7 +1,7 @@
 // LoudnalyzerTests: runs the real plugin (processor and editor) with a fake host.
 //
 // Usage: LoudnalyzerTests                      all checks, exit code 1 when one fails
-//        LoudnalyzerTests <section>            one of: meters clock album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files load advanced advice ai
+//        LoudnalyzerTests <section>            one of: meters clock album mono dsp upward peaks options stereo follow editing split player tracks songs repair report files load advanced advice single takes ai
 //        LoudnalyzerTests --snapshot <out.png> [0-2] [listen | detail | long | player | player-small | recorded | export | songs | place | split | advanced | ai | empty | small] draws the editor with a made-up album
 //        LoudnalyzerTests --report <out.pdf>   the PDF report of a made-up album
 
@@ -1055,6 +1055,331 @@ namespace
         checkNear((double) facts["tracks"][1]["lufs"], tracks[1].stats.lufs, 0.06, "facts carry the loudness");
         std::cout << "  facts: " << ai::makeFacts(view->album, Settings()).length() << " characters" << std::endl;
         check(ai::systemPrompt().contains("mastering engineer"), "the prompt is embedded");
+        check(! (bool) facts["album"]["single"] && facts["tracks"][0].hasProperty("spectrumVsAlbum") && facts["tracks"][0]["bands"][0].hasProperty("vsAlbum")
+                  && ! facts["tracks"][0].hasProperty("loudnessOverTime"), "an album is still compared, and its request stays small");
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto t = facts["tracks"][i];
+            checkNear((double) t["lufs"] + (double) t["gain"] - (double) t["processingLoss"] + (double) t["upwardCompression"], (double) t["expectedLufs"], 0.21, "track " + juce::String(i + 1) + ": loudness, gain and loss add up");
+        }
+    }
+
+    /** The words of a PDF report, unpacked. */
+    juce::String pdfText(const juce::MemoryBlock& pdf)
+    {
+        const auto* bytes = static_cast<const char*>(pdf.getData());
+        const std::string all(bytes, pdf.getSize());
+        juce::String text;
+        for (auto at = all.find("/Length "); at != std::string::npos; at = all.find("/Length ", at + 1))
+        {
+            const auto from = all.find("stream\n", at) + 7;
+            juce::MemoryInputStream packed(bytes + from, (size_t) std::atoll(all.c_str() + at + 8), false);
+            text << juce::GZIPDecompressorInputStream(packed).readEntireStreamAsString();
+        }
+        return text;
+    }
+
+    juce::String allWords(const AlbumPlan& album)
+    {
+        juce::String all;
+        for (const auto& a : album.advice)
+            all << a.action << ". " << a.why << "\n";
+        for (const auto& t : album.tracks)
+            for (const auto& a : t.advice)
+                all << a.action << ". " << a.why << "\n";
+        return all;
+    }
+
+    bool speaksOfAlbum(const juce::String& text)
+    {
+        return text.containsIgnoreCase("album") || text.contains("other songs") || text.contains("other tracks") || text.contains("at least 3");
+    }
+
+    /** One song on its own: complete advice, and not a word about an album. */
+    void testSingle()
+    {
+        std::cout << "A single" << std::endl;
+        constexpr double rate = 48000.0;
+        Audio song(2, (int) (32.0 * rate));
+        song.clear();
+        addTrack(song, rate, 1.0, 28.0, 0.4f, 0.0f, 5);
+        const auto at = [rate](double seconds) { return (int) (seconds * rate); };
+
+        // Played past its end, and stopped with the last sound as an export does.
+        {
+            auto p = makePlugin(rate);
+            play(*p, song, 0, at(20.0), false);
+            check(p->getView()->listening && ! p->getView()->album.single, "while it plays it could be the first track of an album");
+            play(*p, song);
+            const auto v = p->getView();
+            std::cout << allWords(v->album);
+            check(v->album.single && v->album.tracks.size() == 1, "stopped: a single");
+            check(v->album.tracks[0].stats.wholeHeard && juce::String(missingPart(v->album.tracks[0].stats)).isEmpty(), "played past the end: complete");
+            check(! speaksOfAlbum(allWords(v->album)), "no word about an album");
+            const auto report = p->getReport();
+            check(! speaksOfAlbum(report), "nor in Copy all");
+            check(p->useOwnAnswer(R"({"album": "The verdict.", "tracks": [{"track": 1, "advice": [{"action": "A"}, {"action": "B"}, {"action": "C"}, {"action": "D"}, {"action": "E"}]}]})").isEmpty()
+                      && p->getView()->notes.tracks[0].size() == 5, "five notes of an AI fit");
+            const auto pdf = pdfText(makePdfReport(*p->getView(), p->readSettings(), {}));
+            check(pdf.contains("WHOLE SONG, AI ENGINEER") && pdf.contains("The verdict.") && ! speaksOfAlbum(pdf), "nor in the PDF report");
+            std::unique_ptr<LoudnalyzerEditor> e(dynamic_cast<LoudnalyzerEditor*>(p->createEditor()));
+            e->refresh();
+            const auto shown = e->getAdviceText().getText();
+            check(shown.contains("WHOLE SONG, AI ENGINEER") && ! speaksOfAlbum(shown), "nor in the window");
+
+            const auto facts = juce::JSON::parse(ai::makeFacts(v->album, p->readSettings()));
+            const auto track = facts["tracks"][0];
+            check((bool) facts["album"]["single"] && ! track.hasProperty("spectrumVsAlbum") && ! track["bands"][0].hasProperty("vsAlbum"), "the AI is told, and gets no comparison of the song with itself");
+            check(track.hasProperty("incomplete") && track["incomplete"].isVoid(), "and that nothing is missing");
+            const auto steps = track["loudnessOverTime"];
+            check((int) steps["stepSeconds"] == 5 && steps["lufs"].size() == 6, "loudness over time: " + juce::JSON::toString(steps, true));
+            std::cout << "  facts of a single: " << ai::makeFacts(v->album, p->readSettings()).length() << " characters" << std::endl;
+            // makeOwnRequest reads the facts again and writes them with spaces.
+            check(p->getOwnRequest().contains("\"incomplete\": null"), "a null stays one in the request by hand");
+        }
+        {
+            auto p = makePlugin(rate);
+            play(*p, song, 0, at(28.0));
+            const auto v = p->getView();
+            const auto& t = v->album.tracks[0];
+            check(! t.stats.wholeHeard && t.stats.startHeard && ! t.stats.endHeard && t.stats.missingSeconds == 0.0, "stopped with the last sound: only the end is open");
+            const auto words = allWords(v->album);
+            check(words.contains("Let it play a few seconds past the end") && ! words.contains("not measured"), "and the advice says that");
+            check(juce::JSON::parse(ai::makeFacts(v->album, p->readSettings()))["tracks"][0]["incomplete"] == "end", "so does the request");
+        }
+        {
+            auto p = makePlugin(rate);
+            play(*p, song, at(3.0));
+            const auto& t = p->getView()->album.tracks[0];
+            check(! t.stats.startHeard && t.stats.endHeard && allWords(p->getView()->album).contains("Start playing a second before the song"), "started inside the song: the start is open");
+        }
+        {
+            // Three holes of half a second. One of a second or more is a gap, and cuts the song in two.
+            auto p = makePlugin(rate);
+            auto from = 0.0;
+            for (const auto hole : { 8.0, 12.0, 20.0 })
+            {
+                play(*p, song, at(from), at(hole), false);
+                from = hole + (hole == 12.0 ? 0.8 : 0.5);
+            }
+            play(*p, song, at(from));
+            const auto v = p->getView();
+            const auto& t = v->album.tracks[0];
+            checkNear(t.stats.missingSeconds, 1.8, 0.01, "holes inside the song, seconds");
+            checkNear(t.stats.missingAt, 12.0, 0.01, "the longest one, on the timeline");
+            check(v->album.tracks.size() == 1 && allWords(v->album).contains("part of it was not measured") && allWords(v->album).contains("0:11 into the track"), "and the advice says where");
+            check(juce::String(missingPart(t.stats)) == "inside", "so does the request");
+
+            auto q = makePlugin(rate);
+            play(*q, song, 0, at(10.0), false);
+            play(*q, song, at(13.0));
+            check(q->getView()->album.tracks.size() == 2 && allWords(q->getView()->album).contains("Play this track from start to end"), "a long hole still makes two tracks, with the advice of an album");
+            q->joinWithNext(q->getView()->album.tracks[0].stats);
+            check(q->getView()->album.single && juce::String(missingPart(q->getView()->album.tracks[0].stats)) == "inside", "joined: a single with a hole");
+        }
+
+        // The rules alone, on the numbers of real measurements.
+        const auto make = [](std::initializer_list<std::pair<int, float>> thirds, float lufs, float peak)
+        {
+            TrackStats t;
+            t.start = 1.0;
+            t.end = 201.0;
+            t.lufs = lufs;
+            t.range = 4.2f;
+            t.truePeakDb = peak;
+            t.shortTermMax = lufs + 2.0f;
+            // What was not in those numbers falls slowly.
+            auto level = -17.0f;
+            for (int b = 0; b < numThirds; ++b)
+            {
+                level -= b > 13 ? 1.0f : 0.0f;
+                t.spectrum[(size_t) b] = dbToPower(level + lufs);
+            }
+            for (const auto& [band, db] : thirds)
+                t.spectrum[(size_t) band] = dbToPower(db + lufs);
+            std::array<float, numThirds> second {};
+            for (size_t b = 0; b < numThirds; ++b)
+                second[b] = (float) t.spectrum[b];
+            t.spectrumBySecond.assign(200, second);
+            for (int n = 0; n < 200; ++n)
+                t.peakBySecond.push_back({ 1.0 + n, peak });
+            t.powerByPeak[150] = 1.0;
+            return t;
+        };
+        const auto hzOf = [](const AlbumPlan& album)
+        {
+            juce::StringArray list;
+            for (const auto& a : album.tracks[0].advice)
+                if (a.hz > 0.0)
+                    list.add(juce::String(juce::roundToInt(a.hz)));
+            list.sortNatural();
+            return list.joinIntoString(" ");
+        };
+        const std::initializer_list<std::pair<int, float>> versions[] = {
+            { { 0, -29.3f }, { 1, -22.0f }, { 2, -13.4f }, { 3, -11.4f }, { 4, -18.2f }, { 5, -12.0f }, { 6, -10.1f }, { 7, -10.5f }, { 8, -13.8f }, { 9, -14.1f }, { 10, -10.7f }, { 11, -14.9f }, { 12, -15.8f }, { 13, -16.5f } },
+            { { 0, -29.3f }, { 1, -22.0f }, { 2, -13.6f }, { 3, -11.6f }, { 4, -18.4f }, { 5, -11.6f }, { 6, -9.5f }, { 7, -9.9f }, { 8, -13.5f }, { 9, -14.3f }, { 10, -11.2f }, { 11, -15.3f }, { 12, -16.2f }, { 13, -16.7f } },
+            { { 0, -29.3f }, { 1, -22.0f }, { 2, -14.6f }, { 3, -12.6f }, { 4, -17.7f }, { 5, -10.8f }, { 6, -8.0f }, { 7, -9.8f }, { 8, -13.9f }, { 9, -14.5f }, { 10, -11.3f }, { 11, -15.3f }, { 12, -16.7f }, { 13, -16.9f } } };
+        const float levels[] = { -11.3f, -11.0f, -10.2f };
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto plan = makePlan({ make(versions[i], levels[i], -1.0f) }, Settings(), SongChoices());
+            if (i == 0)
+                std::cout << allWords(plan);
+            check(hzOf(plan) == "50 198", "version " + juce::String(i + 1) + ": the hole at 50 and the bump at 198 Hz, nothing else: " + hzOf(plan));
+            check(! speaksOfAlbum(allWords(plan)), "without an album");
+            check(allWords(plan).contains("dB is optional"), "only the target turns it down: optional");
+            const auto& p = plan.tracks[0];
+            const auto facts = juce::JSON::parse(ai::makeFacts(plan, Settings()))["tracks"][0];
+            checkNear((double) facts["lufs"] + (double) facts["gain"] - (double) facts["processingLoss"] + (double) facts["upwardCompression"], (double) facts["expectedLufs"], 0.21,
+                      "loudness, gain and loss add up (loss " + juce::String(p.lossDb, 2) + " dB)");
+        }
+        const std::initializer_list<std::pair<int, float>> flat = {};
+        const auto over = makePlan({ make(flat, -11.3f, 0.8f) }, Settings(), SongChoices());
+        check(over.tracks[0].advice.front().action.startsWith("Bring the true peak down: it is +0.8 dBTP, 1.8 dB over") && ! allWords(over).contains("optional"), "a true peak over 0 comes first, and then the gain is not optional");
+        const auto fine = makePlan({ make(flat, -14.4f, -1.5f) }, Settings(), SongChoices());
+        check(hzOf(fine).isEmpty(), "a smooth spectrum: nothing stands out");
+        const auto drone = makePlan({ make({ { 7, -3.0f } }, -14.0f, -1.5f) }, Settings(), SongChoices());
+        check(hzOf(drone) == "99" && allWords(drone).contains("resonance"), "Resonance and the bump rule tell a place once");
+        const auto pair = makePlan({ make({ { 9, -9.0f }, { 10, -23.0f } }, -14.0f, -1.5f) }, Settings(), SongChoices());
+        check(hzOf(pair).containsChar(' ') == false && hzOf(pair).isNotEmpty(), "a bump next to a hole is one fact: " + hzOf(pair));
+        // A target it meets already, with the peak at the ceiling.
+        const auto done = makePlan({ make(flat, -14.0f, -1.0f) }, Settings(), SongChoices());
+        check(done.finished && done.advice.front().action.startsWith("This song looks finished") && ! speaksOfAlbum(allWords(done)), "a finished single is a song, not an album");
+
+        // Two songs stay as they were.
+        const auto two = makePlan({ make(versions[0], -11.3f, -1.0f), [&] { auto t = make(versions[1], -11.0f, -1.0f); t.start = 210.0; t.end = 410.0; return t; }() }, Settings(), SongChoices());
+        check(! two.single && hzOf(two).isEmpty() && allWords(two).contains("needs at least 3 tracks"), "two tracks keep their advice");
+    }
+
+    std::unique_ptr<LoudnalyzerProcessor> makeApp(double rate);
+
+    /** Measurements that are kept, and what got better or worse between them. */
+    void testTakes()
+    {
+        std::cout << "Takes" << std::endl;
+        constexpr double rate = 48000.0;
+        const auto rowOf = [](const Comparison& c, const char* name) -> const ComparedRow&
+        {
+            static const ComparedRow none;
+            for (const auto& r : c.rows)
+                if (r.name.startsWith(name))
+                    return r;
+            return none;
+        };
+
+        // The rules alone, with the numbers of three real measurements in the bass.
+        {
+            const auto make = [](const char* name, std::initializer_list<float> bass, float peak, float reach)
+            {
+                Take t { name, 1, "a", {} };
+                TakeTrack x;
+                x.seconds = 200.0;
+                x.lufs = -11.0f;
+                x.range = 5.0f;
+                x.truePeakDb = peak;
+                x.reachableLufs = reach;
+                x.crossKnown = true;
+                x.correlation.fill(0.5f);
+                x.spectrumDb.fill(-30.0f);
+                size_t i = 2;
+                for (auto db : bass)
+                    x.spectrumDb[i++] = db;
+                t.tracks.push_back(x);
+                return t;
+            };
+            const auto a = make("A", { -13.4f, -11.4f, -18.2f, -12.0f, -10.1f, -10.5f, -13.8f, -14.1f, -10.7f, -14.9f, -15.8f, -16.5f }, 0.8f, -15.0f);
+            const auto b = make("B", { -13.6f, -11.6f, -18.4f, -11.6f, -9.5f, -9.9f, -13.5f, -14.3f, -11.2f, -15.3f, -16.2f, -16.7f }, -1.0f, -14.0f);
+            auto c = make("C", { -14.6f, -12.6f, -17.7f, -10.8f, -8.0f, -9.8f, -13.9f, -14.5f, -11.3f, -15.3f, -16.7f, -16.9f }, -0.5f, -14.1f);
+            c.tracks[0].correlation[1] = -0.6f;
+            c.tracks[0].balanceDb = 2.5f;
+            const Settings s;
+            const auto r = compareTakes({ &a, &b, &c }, 0, s);
+            for (const auto& row : r.rows)
+                std::cout << "    " << row.name << ": " << row.values[0] << " | " << row.values[1] << " | " << row.values[2] << std::endl;
+            const auto is = [&](const char* name, Verdict second, Verdict third)
+            {
+                const auto& row = rowOf(r, name);
+                check(row.judged && row.verdicts.size() == 3 && row.verdicts[0] == Verdict::none && row.verdicts[1] == second && row.verdicts[2] == third, juce::String("judged: ") + name);
+            };
+            is("True peak", Verdict::better, Verdict::worse);
+            is("Short of the target", Verdict::better, Verdict::same);
+            is("Bumps and gaps", Verdict::same, Verdict::better);
+            is("Mono", Verdict::same, Verdict::worse);
+            is("Balance", Verdict::same, Verdict::worse);
+            check(r.better[1] == 2 && r.worse[1] == 0 && r.better[2] == 1 && r.worse[2] == 3, "and counted");
+            check(rowOf(r, "Bumps").values[0].contains("50 Hz -") && rowOf(r, "Bumps").values[0].contains("198 Hz +"), "names the places: " + rowOf(r, "Bumps").values[0]);
+            for (const auto& row : r.rows)
+                if (! row.judged)
+                    check(std::all_of(row.verdicts.begin(), row.verdicts.end(), [](Verdict v) { return v == Verdict::none; }), "a matter of taste: " + row.name);
+            check(rowOf(compareTakes({ &a, &b }, 5, s), "Loudness").values[0] == "-", "a track that is not in a take");
+            check(compareTakes({}, 0, s).rows.size() == r.rows.size(), "nothing chosen does not crash");
+            c.setup = "b";
+            c.tracks[0].seconds = 100.0;
+            c.tracks[0].whole = false;
+            check(compareTakes({ &a, &c }, 0, s).notes.size() == 3, "says when settings, length or an open end make it less certain");
+
+            const auto text = writeTakes({ a, b, c });
+            const auto back = readTakes(text);
+            check(back.size() == 3 && back[1].name == "B" && isSameMeasurement(back[2], c) && ! back[2].tracks[0].whole && std::abs(back[2].tracks[0].correlation[1] + 0.6f) < 0.01f, "written and read, " + juce::String(text.length() / 3) + " characters each");
+            check(readTakes("nonsense").empty() && readTakes("[1, {}, {\"tracks\": []}, {\"tracks\": [{\"lufs\": \"x\", \"spectrum\": 5}]}]").size() == 1 && readTakes(text.substring(0, text.length() / 2)).empty(), "damaged text does no harm");
+        }
+
+        // The whole way, in the window.
+        Audio song(2, (int) (20.0 * rate)), louder(2, song.getNumSamples());
+        song.clear();
+        louder.clear();
+        addTrack(song, rate, 1.0, 16.0, 0.3f, 0.0f, 5);
+        addTrack(louder, rate, 1.0, 16.0, 0.3f, 0.0f, 5);
+        for (int i = (int) rate; i < (int) (17.0 * rate); ++i)
+            louder.setSample(0, i, louder.getSample(0, i) * 2.0f);   // the left side by 6 dB
+        auto p = makePlugin(rate);
+        std::unique_ptr<LoudnalyzerEditor> e(dynamic_cast<LoudnalyzerEditor*>(p->createEditor()));
+        auto& panel = e->getTakesPanel();
+        panel.open(0);
+        check(panel.keep().isNotEmpty() && p->getTakes().empty(), "nothing measured, nothing to keep");
+        play(*p, song);
+        const auto gain = p->getView()->album.tracks[0].gainDb;
+        check(panel.keep().isEmpty() && p->getTakes().size() == 1 && p->getTakes()[0].name == "Take 1", "kept");
+        check(panel.keep().contains("already") && p->getTakes().size() == 1, "not twice");
+        p->clearAlbum();
+        check(p->getTakes().size() == 1, "stays when the measurement is reset");
+        play(*p, louder);
+        panel.open(0);
+        const auto& c = panel.getComparison();
+        check(c.better.size() == 2 && rowOf(c, "Balance").verdicts.back() == Verdict::worse, "the new mix next to it: balance got worse");
+        check(panel.keep().isEmpty() && p->getTakes().size() == 2, "kept too");
+        p->clearAlbum();
+        play(*p, song);
+        panel.open(0);
+        check(panel.getComparison().better.size() == 2, "the first mix again is no new take");
+        check(p->getView()->album.tracks[0].gainDb == gain, "and no gain changed");
+        auto takes = p->getTakes();
+        while (takes.size() < maxTakes)
+        {
+            takes.push_back(takes[0]);
+            takes.back().time = takes[takes.size() - 2].time + 1;
+        }
+        p->setTakes(takes);
+        panel.open(0);
+        check(panel.getComparison().better.size() == 3 && ! panel.choose(0, true) && panel.getComparison().better.size() == 3, "three side by side, never four");
+        check(panel.choose(19, false) && panel.choose(0, true) && panel.getComparison().better.size() == 3, "one out, another in");
+        play(*p, sine(rate, 5.0, 440.0, 0.1f));
+        check(panel.keep().contains("Delete one") && p->getTakes().size() == maxTakes, "full: says so, and throws nothing away");
+        check(! p->getOwnRequest().contains("Take 1"), "the AI does not get them");
+
+        juce::MemoryBlock state;
+        p->getStateInformation(state);
+        auto q = makePlugin(rate);
+        check(q->getTakes().empty(), "another project has none");
+        q->setStateInformation(state.getData(), (int) state.getSize());
+        check(q->getTakes().size() == maxTakes, "saved with the project");
+        {
+            auto app = makeApp(rate);
+            app->setTakes({ takes[0], takes[1] });
+        }
+        LoudnalyzerProcessor again;
+        again.useFiles();
+        check(again.getTakes().size() == 2, "the app has them when it opens again");
     }
 
     /** Answers one HTTP request on this computer and keeps what it was sent. */
@@ -1179,6 +1504,9 @@ namespace
             const auto took = juce::Time::getMillisecondCounter() - start;
             check(took < 3000, "stops while waiting, after " + juce::String(took) + " ms");
         }
+
+        for (const auto* field : { "single", "incomplete", "processingLoss", "loudnessOverTime", "stepSeconds", "shortTermMax", "spectrumLevel" })
+            check(ai::systemPrompt().contains(field), juce::String("the prompt explains ") + field);
 
         check(ai::isAllowedUrl("https://api.openai.com/v1") && ai::isAllowedUrl("http://localhost:11434/v1"), "https and localhost allowed");
         check(! ai::isAllowedUrl("http://example.com/v1") && ! ai::isAllowedUrl("http://localhost.example.com") && ! ai::isAllowedUrl("http://localhost@example.com"),
@@ -2425,13 +2753,7 @@ namespace
                 right = all.compare(place, name.size(), name) == 0;
             }
             check(right && objects > 6, "its table finds all " + juce::String(objects) + " objects");
-            juce::String text;
-            for (auto at = all.find("/Length "); at != std::string::npos; at = all.find("/Length ", at + 1))
-            {
-                const auto from = all.find("stream\n", at) + 7;
-                juce::MemoryInputStream packed(bytes + from, (size_t) std::atoll(all.c_str() + at + 8), false);
-                text << juce::GZIPDecompressorInputStream(packed).readEntireStreamAsString();
-            }
+            const auto text = pdfText(pdf);
             check(text.contains("(Neon Rain)") && text.contains("Turn the snare down by 2 dB") && text.contains("(Caf\\351 \\050live\\051)"), "with titles, notes and accents");
             check(text.contains("Turn down") || text.contains("Control the loudest"), "and what was measured");
             check(! text.contains("nan") && ! text.contains("inf "), "every number is one");
@@ -2893,6 +3215,26 @@ namespace
             set(*p, LoudnalyzerProcessor::peakId, 1.0f);
             play(*p, album, 0, (int) (40.0 * 48000.0), false);
         }
+        else if (extra == "takes")
+        {
+            set(*p, LoudnalyzerProcessor::modeId, 0.0f);
+            auto& panel = e->getTakesPanel();
+            p->clearAlbum();
+            play(*p, album);
+            panel.keep();
+            for (const auto left : { 1.5f, 0.8f })
+            {
+                Audio other(2, album.getNumSamples());
+                for (int ch = 0; ch < 2; ++ch)
+                    other.copyFrom(ch, 0, album, ch, 0, album.getNumSamples());
+                other.applyGain(0, 0, other.getNumSamples(), left);
+                p->clearAlbum();
+                play(*p, other);
+                if (left > 1.0f)
+                    panel.keep();
+            }
+            panel.open(2);
+        }
         else if (extra == "empty" || extra == "small")
         {
             if (extra == "empty")
@@ -2999,6 +3341,8 @@ int main(int argc, char* argv[])
         { "load", testLoad },
         { "advanced", testAdvanced },
         { "advice", testAdvice },
+        { "single", testSingle },
+        { "takes", testTakes },
         { "ai", testEngineer },
     };
     auto ran = 0;

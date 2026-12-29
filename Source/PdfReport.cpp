@@ -238,7 +238,7 @@ namespace
             pdf.text("LOUDNALYZER REPORT", left, y + 8.0f, 8.0f, blue, true);
             pdf.text(texts.date, right, y + 8.0f, 8.0f, soft, false, juce::Justification::right);
             y += 34.0f;
-            pdf.text(Pdf::shorten(texts.album.isNotEmpty() ? texts.album : juce::String("Album"), right - left, 22.0f, true), left, y, 22.0f, ink, true);
+            pdf.text(Pdf::shorten(texts.album.isNotEmpty() ? texts.album : view.album.single && titleOf(0).isNotEmpty() ? titleOf(0) : juce::String(view.album.single ? "Single" : "Album"), right - left, 22.0f, true), left, y, 22.0f, ink, true);
             if (texts.artist.isNotEmpty())
             {
                 y += 17.0f;
@@ -255,7 +255,9 @@ namespace
             const auto& album = view.album;
             paragraph("Target " + juce::String(album.usedTarget, 1) + " LUFS, ceiling " + juce::String(settings.ceilingDb, 1) + " dBTP. "
                           + (on.isEmpty() ? juce::String("Only gain.") : "Switched on: " + on.joinIntoString(", ") + "."), 9.0f, soft);
-            paragraph(album.commonLufs < album.usedTarget - 0.05f
+            paragraph(album.single ? juce::String(album.commonLufs < album.usedTarget - 0.05f ? "The song cannot reach the target. It can reach " + juce::String(album.commonLufs, 1) + " LUFS."
+                                                                                              : juce::String("The song reaches the target under the ceiling."))
+                      : album.commonLufs < album.usedTarget - 0.05f
                           ? "Not all tracks reach the target. All of them can reach " + juce::String(album.commonLufs, 1) + " LUFS."
                           : juce::String("All tracks reach the target under the ceiling."), 9.0f, ink, true);
             y += 8.0f;
@@ -419,7 +421,8 @@ namespace
             for (const auto& a : p.advice)
                 if (a.hz > 0.0)
                     pdf.fill(xOf(a.hz) - 0.6f, area.getY(), 1.2f, area.getHeight(), a.priority == Priority::high ? alarm : 0xe3b36b);
-            pdf.line(ofAlbum, 0x8a94a8, 0.9f);
+            if (! view.album.single)   // it would lie under the other line
+                pdf.line(ofAlbum, 0x8a94a8, 0.9f);
             pdf.line(ofTrack, blue, 1.1f);
         }
 
@@ -465,7 +468,7 @@ namespace
                          + ". Peak " + level(p.stats.truePeakDb) + " dBTP." + (p.measured ? " Levels measured from the recording." : ""), left, y, 8.0f, soft);
             y += 18.0f;
             pdf.text("Loudness (LUFS). Red: peaks that hold it back.", left + 14.0f, y, 7.0f, soft);
-            pdf.text("Spectrum. Grey: the album. Lines: see below.", left + 290.0f, y, 7.0f, soft);
+            pdf.text(view.album.single ? "Spectrum. Lines: see below." : "Spectrum. Grey: the album. Lines: see below.", left + 290.0f, y, 7.0f, soft);
             y += 4.0f;
             history({ left + 14.0f, y, 256.0f, 78.0f }, p);
             spectrum({ left + 290.0f, y, right - left - 290.0f, 78.0f }, p);
@@ -493,13 +496,13 @@ namespace
             }
             if (! view.album.advice.empty())
             {
-                caption("WHOLE ALBUM, MEASURED");
+                caption(juce::String(wholeName(view.album)).toUpperCase() + ", MEASURED");
                 advice(view.album.advice);
                 y += 12.0f;
             }
             if (view.notes.album.isNotEmpty())
             {
-                caption(juce::String("WHOLE ALBUM, AI ENGINEER") + (view.notesAreOld ? " (about an earlier measurement)" : ""));
+                caption(juce::String(wholeName(view.album)).toUpperCase() + ", AI ENGINEER" + (view.notesAreOld ? " (about an earlier measurement)" : ""));
                 paragraph(view.notes.album, 9.0f, ink);
                 y += 16.0f;
             }
